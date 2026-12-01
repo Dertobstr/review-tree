@@ -1,0 +1,14 @@
+{
+  "name": "review-tree",
+  "owner": {
+    "name": "Tobias Strunz"
+  },
+  "description": "Marketplace für das Plugin review-tree.",
+  "plugins": [
+    {
+      "name": "review-tree",
+      "source": "./",
+      "description": "Interaktiver Review-Baum als HTML aus einem Branch-Diff."
+    }
+  ]
+}

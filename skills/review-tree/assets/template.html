@@ -1,0 +1,2350 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review-Baum</title>
+<style>
+:root {
+    --ink: #2b2a26; --muted: #6f6a5f; --paper: #fbf7ee; --card: #fffdf7; --line: #e4dccb;
+    --accent: #2f7d4f; --accent-ink: #fff; --warn: #c2410c; --bad: #b42318;
+    --add: #1a7f37; --add-bg: #e6f6e6; --del: #b42318; --del-bg: #fdecea; --hunk: #eef2f7;
+    --shadow: 0 6px 24px rgba(60, 45, 20, .16);
+    --ui: ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif;
+    --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --ink: #ece7da; --muted: #a7a191; --paper: #1f211e; --card: #272a26; --line: #3b3f38;
+        --accent: #58b77e; --accent-ink: #10231a; --warn: #f59e0b; --bad: #f97066;
+        --add: #7ee2a0; --add-bg: #17301f; --del: #ff9b93; --del-bg: #3a1c1a; --hunk: #2a303a;
+        --shadow: 0 6px 24px rgba(0, 0, 0, .5);
+    }
+}
+body[data-theme="night"] {
+    --ink: #ece7da; --muted: #a7a191; --paper: #15182b; --card: #1e2238; --line: #343a5c;
+    --accent: #7c9cff; --accent-ink: #0d1330; --warn: #f59e0b; --bad: #f97066;
+    --add: #7ee2a0; --add-bg: #17301f; --del: #ff9b93; --del-bg: #3a1c1a; --hunk: #2a303a;
+    --shadow: 0 6px 24px rgba(0, 0, 0, .55);
+}
+body[data-theme^="tech"] {
+    --ink: #1f2933; --muted: #667085; --paper: #f6f7f9; --card: #ffffff; --line: #d5dae1;
+    --accent: #2563eb; --accent-ink: #fff; --warn: #c2410c; --bad: #b42318;
+    --add: #1a7f37; --add-bg: #e6f6e6; --del: #b42318; --del-bg: #fdecea; --hunk: #eef2f7;
+    --shadow: 0 2px 10px rgba(16, 24, 40, .12);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: 14px/1.45 var(--ui); color: var(--ink); background: var(--paper); overflow: hidden; }
+button, .btn, select, textarea, input { font: inherit; color: inherit; }
+button, .btn {
+    border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 6px 12px;
+    cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+}
+button:hover, .btn:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; background: var(--paper); }
+
+#bar {
+    position: fixed; inset: 0 0 auto 0; height: 56px; z-index: 30; display: flex; align-items: center; gap: 14px;
+    padding: 0 14px; background: var(--card); border-bottom: 1px solid var(--line);
+}
+#bar .title { min-width: 0; flex: 0 1 40%; }
+#bar h1 { font-size: 16px; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#bar .sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#progress { flex: 1 1 240px; min-width: 200px; }
+#progress .track { height: 10px; border-radius: 6px; background: var(--line); overflow: hidden; }
+#progress .fill { height: 100%; width: 0; background: linear-gradient(90deg, #8fbf5a, var(--accent)); border-radius: 6px; transition: width .4s; }
+#progress .txt { font-size: 12px; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#bar .tools { display: flex; gap: 8px; align-items: center; }
+#menu { position: relative; }
+#menu summary { list-style: none; }
+#menu summary::-webkit-details-marker { display: none; }
+#menu .pop {
+    position: absolute; right: 0; top: 40px; width: 270px; background: var(--card); border: 1px solid var(--line);
+    border-radius: 12px; box-shadow: var(--shadow); padding: 8px; display: grid; gap: 6px;
+}
+#menu .pop button { justify-content: flex-start; }
+#menu .keys { font-size: 12px; color: var(--muted); padding: 6px 4px 2px; border-top: 1px solid var(--line); line-height: 1.9; }
+
+#stage { position: fixed; inset: 56px 0 0 0; overflow: hidden; cursor: grab; touch-action: none; --p: 0; user-select: none; }
+#stage.drag { cursor: grabbing; }
+#stage .sky { position: absolute; inset: 0; }
+#stage .dawn { background:
+    radial-gradient(1.5px 1.5px at 12% 9%, #fff 99%, transparent), radial-gradient(1.5px 1.5px at 31% 17%, #fff 99%, transparent),
+    radial-gradient(2px 2px at 54% 6%, #fff 99%, transparent), radial-gradient(1.5px 1.5px at 71% 14%, #fff 99%, transparent),
+    radial-gradient(1.5px 1.5px at 88% 8%, #fff 99%, transparent), radial-gradient(1.5px 1.5px at 43% 24%, #fff 99%, transparent),
+    linear-gradient(#23246a 0%, #5d479c 28%, #c96f93 55%, #f79a6f 74%, #ffd49a 100%); }
+#stage .day { background: linear-gradient(#0d4fc4 0%, #1f7be6 30%, #58b4f7 60%, #b5e4ff 84%, #f3fbff 100%); opacity: var(--p); transition: opacity 1s; }
+#stage .bgimg { inset: -50px; background-size: cover; background-position: center 64%; display: none; filter: saturate(calc(.78 + .3 * var(--p))) brightness(calc(.9 + .12 * var(--p))); transition: filter 1.2s; will-change: transform; }
+#stage.painted .bgimg { display: block; }
+#stage.painted .dawn, #stage.painted .day, #stage.painted .grade, #stage.painted .grain { display: none; }
+#stage .grade { background: linear-gradient(rgba(60, 40, 140, .28), rgba(255, 130, 110, .22) 70%, rgba(255, 190, 120, .2)); opacity: calc(1 - var(--p)); pointer-events: none; z-index: 2; transition: opacity 1s; }
+#stage .vignette { background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(12, 14, 50, .34)); pointer-events: none; z-index: 2; }
+#stage .grain { pointer-events: none; z-index: 2; opacity: .11; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E"); }
+#scene, #sceneBack { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#sceneBack, #paint { pointer-events: none; }
+#paint { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+#scene text { font-family: var(--ui); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--card); }
+.seg button { border: 0; border-radius: 0; padding: 6px 10px; background: transparent; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+body[data-theme="night"] #stage:not(.painted) .day { opacity: 0; }
+body[data-theme^="tech"] #stage { background-color: var(--paper); background-image: radial-gradient(circle, #cdd3db 1px, transparent 1.3px); background-size: 24px 24px; }
+body[data-theme^="tech"] #stage .sky, body[data-theme^="tech"] #paint, body[data-theme^="tech"] #sceneBack { display: none !important; }
+body[data-theme^="tech"] #scene text { font-family: var(--mono); }
+body[data-theme^="tech"] .lbl, body[data-theme^="tech"] .lbl.soil { fill: #1f2933; stroke: rgba(246, 247, 249, .92); font-weight: 500; }
+body[data-theme^="tech"] .glabel rect, body[data-theme^="tech"] .slabel rect { fill: #fff; fill-opacity: 1; stroke: #98a2b3; rx: 4px; }
+body[data-theme^="tech"] .glabel.full rect, body[data-theme^="tech"] .slabel.full rect { fill: #e7f6dd; stroke: #58a55c; }
+body[data-theme^="tech"] .node:hover .halo { stroke: #2563eb; stroke-width: 2.5; }
+body[data-theme="techdark"] {
+    --ink: #e6e9ee; --muted: #98a2b3; --paper: #14171c; --card: #1c2027; --line: #313844;
+    --accent: #6ea8ff; --accent-ink: #0b1220; --warn: #f59e0b; --bad: #f97066;
+    --add: #7ee2a0; --add-bg: #17301f; --del: #ff9b93; --del-bg: #3a1c1a; --hunk: #232a35;
+    --shadow: 0 2px 12px rgba(0, 0, 0, .55);
+}
+body[data-theme="techdark"] #stage { background-image: radial-gradient(circle, #2c333e 1px, transparent 1.3px); }
+body[data-theme="techdark"] .lbl, body[data-theme="techdark"] .lbl.soil { fill: #e6e9ee; stroke: rgba(20, 23, 28, .92); }
+body[data-theme="techdark"] .glabel rect, body[data-theme="techdark"] .slabel rect { fill: #1c2027; stroke: #4a5464; }
+body[data-theme="techdark"] .glabel text, body[data-theme="techdark"] .slabel text { fill: #e6e9ee; }
+body[data-theme="techdark"] .glabel .cnt { fill: #98a2b3; }
+body[data-theme="techdark"] .glabel.full rect, body[data-theme="techdark"] .slabel.full rect { fill: #173322; stroke: #3f9d5d; }
+body[data-theme="techdark"] .tline { stroke: #566173; }
+body[data-theme="techdark"] .thead { fill: #98a2b3; }
+body[data-theme="techdark"] .node:hover .halo { stroke: #6ea8ff; }
+.tline { fill: none; stroke: #9aa3ad; stroke-linecap: round; stroke-linejoin: round; }
+.thead { font-size: 13px; font-weight: 700; fill: #667085; letter-spacing: .04em; }
+
+.node { cursor: pointer; }
+.node .halo { fill: none; stroke: none; }
+.node:hover .halo { stroke: #fff; stroke-width: 4; opacity: .9; }
+.node.sel .halo { stroke: #1d4ed8; stroke-width: 4; opacity: 1; }
+.node .ext { font-size: 7px; font-weight: 700; text-anchor: middle; fill: #3b2b1a; pointer-events: none; opacity: .75; }
+.node.done .body { opacity: .5; }
+.node.dim { opacity: .14; }
+.lbl { font-size: 8.5px; text-anchor: middle; fill: #2b2a26; paint-order: stroke; stroke: rgba(255, 253, 247, .88); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; font-weight: 600; }
+.lbl.soil { fill: #fff6e6; stroke: rgba(74, 50, 38, .9); }
+.far .lbl, .far .ext { display: none; }
+.glabel { cursor: pointer; }
+.glabel rect { fill: #fffdf7; stroke: #cdbf9f; stroke-width: 1.5; }
+.glabel.full rect { fill: #e7f6dd; stroke: #58a55c; }
+.glabel text { font-size: 17px; font-weight: 700; fill: #3b2b1a; text-anchor: middle; }
+.glabel .cnt { font-size: 13px; font-weight: 600; fill: #7a6a4f; }
+.slabel { cursor: pointer; }
+.slabel rect { fill: #fffdf7; fill-opacity: .9; stroke: #cdbf9f; stroke-width: 1; }
+.slabel.full rect { fill: #e7f6dd; stroke: #58a55c; }
+.slabel text { font-size: 11px; font-weight: 600; fill: #4b3a25; text-anchor: middle; }
+.glabel:hover rect, .slabel:hover rect { stroke: #3b2b1a; stroke-width: 2; }
+.fall { animation: fall 14s linear infinite; }
+@keyframes fall { from { transform: translate(0, 0) rotate(0); opacity: 0; } 8% { opacity: 1; } 85% { opacity: 1; } to { transform: translate(-160px, var(--drop)) rotate(520deg); opacity: 0; } }
+.glowpulse { animation: glowpulse 3.5s ease-in-out infinite alternate; }
+@keyframes glowpulse { from { opacity: .55; } to { opacity: 1; } }
+.sway { animation: sway 7s ease-in-out infinite alternate; transform-origin: 0 0; }
+.drift { animation: drift 22s ease-in-out infinite alternate; }
+.bob { animation: bob 3.2s ease-in-out infinite alternate; }
+.spin { animation: spin 80s linear infinite; }
+.flutter { animation: flutter 9s ease-in-out infinite alternate; }
+@keyframes sway { from { transform: rotate(-2.5deg); } to { transform: rotate(2.5deg); } }
+@keyframes drift { from { transform: translateX(-16px); } to { transform: translateX(16px); } }
+@keyframes bob { from { transform: translateY(-4px); } to { transform: translateY(4px); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes flutter { from { transform: translate(-30px, 8px); } 50% { transform: translate(10px, -14px); } to { transform: translate(34px, 6px); } }
+@keyframes pop { from { transform: scale(.4); } 60% { transform: scale(1.25); } to { transform: scale(1); } }
+.node.justdone .badge { animation: pop .45s ease-out; transform-box: fill-box; transform-origin: center; }
+
+#zoom { position: absolute; right: 14px; bottom: 14px; display: grid; gap: 6px; z-index: 5; transition: right .25s; }
+#zoom button { width: 38px; height: 38px; justify-content: center; padding: 0; font-size: 18px; box-shadow: var(--shadow); }
+body.panel-open #zoom { right: 444px; }
+
+#legend {
+    position: absolute; left: 14px; bottom: 14px; z-index: 5; background: var(--card); border: 1px solid var(--line);
+    border-radius: 14px; box-shadow: var(--shadow); padding: 8px; width: 250px; transition: left .25s;
+}
+body.list-open #legend { left: 354px; }
+#legend h4 { margin: 2px 6px 6px; font-size: 12px; color: var(--muted); font-weight: 600; display: flex; justify-content: space-between; }
+#legend .lv { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: center; padding: 3px 6px; border-radius: 8px; cursor: pointer; border: 0; background: none; width: 100%; text-align: left; }
+#legend .lv:hover, #legend .lv.on { background: var(--paper); }
+#legend .lv.on { outline: 2px solid var(--accent); }
+#legend .sw { width: 14px; height: 14px; border-radius: 50%; border: 2px solid; }
+#legend .lv small { display: block; color: var(--muted); font-size: 11px; line-height: 1.2; white-space: normal; }
+#legend .lv b { font-weight: 600; }
+#legend .n { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#legend .sep { height: 1px; background: var(--line); margin: 5px 6px; }
+
+#list, #panel {
+    position: fixed; top: 56px; bottom: 0; z-index: 20; background: var(--card); box-shadow: var(--shadow);
+    transition: transform .25s; display: flex; flex-direction: column;
+}
+#list { left: 0; width: 340px; border-right: 1px solid var(--line); transform: translateX(-105%); }
+#list.open { transform: none; }
+#list .head { padding: 10px; display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
+#list input[type=search] { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+#list .modes { display: flex; gap: 6px; }
+#list .modes button { padding: 3px 10px; font-size: 12px; }
+#list .modes button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+#list .items { overflow: auto; padding: 4px 6px 20px; }
+#list h5 { margin: 12px 6px 4px; font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+#list .it { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: center; padding: 5px 6px; border-radius: 8px; cursor: pointer; }
+#list .it:hover, #list .it.sel { background: var(--paper); }
+#list .it .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#list .it small { color: var(--muted); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+#list .it .ld { font: 11px var(--mono); color: var(--muted); }
+#list .dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-size: 10px; line-height: 1; }
+#list .dot.done { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+#list .dot.flag { background: var(--bad); border-color: var(--bad); color: #fff; }
+#list .dot.stale { border-color: var(--warn); color: var(--warn); }
+
+#panel { right: 0; width: 430px; max-width: 100vw; border-left: 1px solid var(--line); transform: translateX(105%); padding: 16px 18px 18px; overflow: auto; }
+#panel.open { transform: none; }
+#panel .x { position: absolute; right: 10px; top: 10px; width: 30px; height: 30px; padding: 0; justify-content: center; border-radius: 50%; }
+#panel .crumb { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-right: 36px; }
+.chip { background: var(--b); color: #2b1a10; border: 1.5px solid var(--c); border-radius: 999px; padding: 1px 10px; font-weight: 700; font-size: 12px; }
+#panel .grp { border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px; font-size: 12px; color: var(--muted); }
+#panel h2 { font-size: 18px; margin: 10px 0 2px; overflow-wrap: anywhere; }
+#panel .path { font: 11.5px var(--mono); color: var(--muted); overflow-wrap: anywhere; cursor: copy; }
+#panel .path:hover { color: var(--ink); }
+#panel .meta { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.addc { color: var(--add); } .delc { color: var(--del); }
+#panel .stale { color: var(--warn); font-weight: 600; }
+#panel h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 6px; }
+#panel p { margin: 0; }
+#panel .checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+#panel .checks li { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: start; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 7px 9px; }
+#panel .checks label { display: grid; grid-template-columns: 18px 1fr; gap: 6px; cursor: pointer; }
+#panel .checks input:checked + span { color: var(--muted); text-decoration: line-through; }
+#panel .checks .ln { font: 11px var(--mono); padding: 2px 7px; }
+#panel textarea { width: 100%; min-height: 84px; resize: vertical; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); padding: 8px 10px; }
+#panel .row { display: flex; justify-content: space-between; gap: 10px; align-items: center; margin-top: 10px; flex-wrap: wrap; font-size: 13px; }
+#panel select { border: 1px solid var(--line); border-radius: 8px; background: var(--paper); padding: 3px 6px; }
+#panel .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+#panel .actions .primary { flex: 1 1 100%; justify-content: center; padding: 10px; }
+
+#diff { position: fixed; inset: 0; z-index: 50; background: rgba(20, 16, 10, .55); display: none; padding: 3vh 3vw; }
+#diff.open { display: block; }
+#diff .win { background: var(--card); border-radius: 14px; height: 100%; display: flex; flex-direction: column; overflow: hidden; box-shadow: var(--shadow); }
+#diff header { display: flex; gap: 10px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+#diff header .nm { font: 13px var(--mono); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#diff .body { overflow: auto; flex: 1; font: 12.5px/1.5 var(--mono); }
+.finds { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+.finds li { display: flex; gap: 8px; align-items: baseline; }
+.sev { font-size: 11px; font-weight: 700; color: #fff; background: var(--c); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.dl[data-n] i:nth-child(2) { cursor: pointer; }
+.dl[data-n] i:nth-child(2):hover { background: var(--accent); color: var(--accent-ink); }
+.dl.find, .dl.fform { display: flex; gap: 8px; align-items: center; min-width: 0; width: min(92vw, 1500px); font-family: var(--ui); padding: 5px 14px 5px 116px; background: #fde8e6; color: #5b1410; border-left: 4px solid var(--c, #d92d20); white-space: normal; }
+.dl.fform { background: var(--hunk); color: var(--ink); border-left-color: var(--accent); }
+.dl.fform input { flex: 1; min-width: 120px; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; background: var(--card); }
+.dl.fform select { border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; background: var(--card); }
+.dl.find button { margin-left: auto; padding: 0 8px; }
+#diff .hint { font: 12px var(--ui); color: var(--muted); white-space: nowrap; }
+#diff .msg { padding: 30px; font-family: var(--ui); color: var(--muted); }
+.dl { display: grid; grid-template-columns: 52px 52px 1fr; min-width: max-content; }
+.dl i { font-style: normal; text-align: right; padding: 0 8px; color: var(--muted); user-select: none; border-right: 1px solid var(--line); }
+.dl code { white-space: pre; padding: 0 12px; font: inherit; }
+.dl.add { background: var(--add-bg); } .dl.add code { color: var(--add); }
+.dl.del { background: var(--del-bg); } .dl.del code { color: var(--del); }
+.dl.hunk { background: var(--hunk); color: var(--muted); }
+.dl.pin { display: block; min-width: 0; width: min(92vw, 1500px); white-space: normal; background: #fff3c4; color: #5c4400; font-family: var(--ui); font-weight: 600; padding: 5px 14px 5px 116px; border-top: 2px solid #e0b100; position: sticky; left: 0; }
+.newfile .dl.add { background: none; } .newfile .dl.add code { color: inherit; }
+.dl.target { outline: 2px solid #e0b100; outline-offset: -2px; }
+
+#tip { position: fixed; z-index: 60; pointer-events: none; background: var(--ink); color: var(--paper); border-radius: 8px; padding: 5px 9px; font-size: 12px; max-width: 360px; display: none; }
+#tip small { opacity: .75; display: block; }
+#toast { position: fixed; left: 50%; top: 72px; transform: translate(-50%, -20px); z-index: 70; background: var(--ink); color: var(--paper); border-radius: 999px; padding: 8px 18px; opacity: 0; transition: .3s; pointer-events: none; font-weight: 600; }
+#toast.on { opacity: 1; transform: translate(-50%, 0); }
+.petal { position: fixed; z-index: 65; width: 10px; height: 10px; border-radius: 60% 0 60% 0; pointer-events: none; }
+.empty { padding: 60px; font-size: 16px; }
+@media (prefers-reduced-motion: reduce) { .fall { display: none; } .glowpulse, .sway, .drift, .bob, .spin, .flutter, .justdone .badge { animation: none; } }
+@media (max-width: 900px) { #bar .sub, #legend { display: none; } body.panel-open #zoom { right: 14px; } }
+</style>
+</head>
+<body>
+<header id="bar">
+    <div class="title"><h1 id="title">Review-Baum</h1><div class="sub" id="sub"></div></div>
+    <div id="progress"><div class="track"><div class="fill"></div></div><div class="txt"></div></div>
+    <div class="tools">
+        <div class="seg" id="themes" title="Darstellung"><button data-theme="day" title="Tag">☀ Tag</button><button data-theme="night" title="Nacht">☾ Nacht</button><button data-theme="tech" title="Reduzierte technische Ansicht, hell">▦ Technik</button><button data-theme="techdark" title="Reduzierte technische Ansicht, dunkel">▩ Technik dunkel</button></div>
+        <button class="primary" data-act="next" title="Nächste offene Stelle (N)">Nächste offene →</button>
+        <button data-act="list" title="Liste ein/aus (L)">Liste</button>
+        <button data-act="report" title="Befunde, Notizen und offene Stellen als Markdown kopieren">Bericht</button>
+        <details id="menu"><summary class="btn">Mehr ▾</summary>
+            <div class="pop">
+                <button data-act="by" id="byBtn">Äste nach Ordnern gliedern</button>
+                <button data-act="shape" id="shapeBtn">Baumform</button>
+                <button data-act="dice">Motive neu würfeln</button>
+                <button data-act="editor">Editor-Link einstellen</button>
+                <button data-act="export">Fortschritt exportieren</button>
+                <button data-act="import">Fortschritt importieren</button>
+                <button data-act="reset">Fortschritt zurücksetzen</button>
+                <div class="keys">
+                    <kbd>N</kbd> nächste offene · <kbd>Leertaste</kbd> abhaken<br>
+                    <kbd>D</kbd> Diff · <kbd>B</kbd> Befund · <kbd>L</kbd> Liste<br>
+                    <kbd>+</kbd> <kbd>−</kbd> Zoom · <kbd>0</kbd> alles zeigen · <kbd>Esc</kbd> schließen
+                </div>
+            </div>
+        </details>
+    </div>
+</header>
+<main id="stage">
+    <div class="sky dawn"></div><div class="sky day"></div><div class="sky bgimg"></div>
+    <svg id="sceneBack" xmlns="http://www.w3.org/2000/svg"><g id="worldBack"></g></svg>
+    <canvas id="paint" width="10" height="10"></canvas>
+    <svg id="scene" xmlns="http://www.w3.org/2000/svg"><g id="world"></g></svg>
+    <div class="sky grade"></div><div class="sky vignette"></div><div class="sky grain"></div>
+    <div id="legend"></div>
+    <div id="zoom"><button data-act="zin" title="Hineinzoomen">+</button><button data-act="zout" title="Herauszoomen">−</button><button data-act="fit" title="Alles zeigen (0)">⤢</button></div>
+</main>
+<aside id="list">
+    <div class="head">
+        <input type="search" id="q" placeholder="Datei, Pfad oder Bereich suchen …">
+        <div class="modes"><button data-mode="all" class="on">Alle</button><button data-mode="open">Offen</button><button data-mode="flag">Befunde</button></div>
+    </div>
+    <div class="items"></div>
+</aside>
+<aside id="panel"></aside>
+<div id="diff"><div class="win"><header></header><div class="body"></div></div></div>
+<div id="tip"></div>
+<div id="toast"></div>
+<input type="file" id="importFile" accept="application/json" hidden>
+<!--REVIEW_DATA-->
+<script>
+(() => {
+'use strict';
+const dataEl = document.getElementById('review-data');
+if (!dataEl) {
+    document.body.innerHTML = '<p class="empty">Das ist nur die Vorlage. Die Ansicht entsteht mit <code>review-tree.mjs build</code>.</p>';
+    return;
+}
+const DATA = JSON.parse(dataEl.textContent);
+const $ = (selector) => document.querySelector(selector);
+const esc = (value) => String(value).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const hash = (text) => { let h = 2166136261; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+const n1 = (v) => v.toFixed(1);
+
+/* ------------------------------------------------------------------ Levels */
+const LEVELS = {
+    root: { name: 'Wurzel', plural: 'Wurzeln', r: 25, fill: '#f4b995', line: '#7c2d12', hint: 'Geld, Daten, Sicherheit, nicht rückholbar' },
+    trunk: { name: 'Stamm', plural: 'Stamm', r: 18, fill: '#f8dc9c', line: '#8a4b12', hint: 'tragende Logik des Features' },
+    branch: { name: 'Ast', plural: 'Äste', r: 16, fill: '#ffe58f', line: '#a16207', hint: 'Teilfunktionen mit eigener Logik' },
+    twig: { name: 'Zweig', plural: 'Zweige', r: 13, fill: '#d6ea96', line: '#4d7c0f', hint: 'Darstellung und Verdrahtung' },
+    leaf: { name: 'Blatt', plural: 'Blätter', r: 12, fill: '#8fd6a0', line: '#166534', hint: 'Kleinkram und Boilerplate' },
+    flower: { name: 'Blume', plural: 'Blumen', r: 12, fill: '#f8bbd0', line: '#ad1457', hint: 'Doku und Begleitmaterial' },
+    bird: { name: 'Tier', plural: 'Tiere', r: 16, fill: '#bcd4f2', line: '#1e4e8c', hint: 'fachfremde Änderungen (Wiese und Boden)' },
+    cloud: { name: 'Generiert', plural: 'Wolken & Fundstücke', r: 20, fill: '#ffffff', line: '#8fa3b8', hint: 'generierte Dateien' },
+};
+const TREE = ['root', 'trunk', 'branch', 'twig', 'leaf'];
+const OFF = ['flower', 'bird', 'cloud'];
+const ORDER = [...TREE, ...OFF];
+const STATUS = { A: 'neu', M: 'geändert', D: 'gelöscht', R: 'umbenannt', C: 'kopiert', T: 'Typ geändert' };
+
+/* ------------------------------------------------------------------ MOTIFS
+   Each review rolls a combination from its id. New motifs: just
+   add an entry (tree species, bird, flower, bug). Shapes that do not exist yet
+   get a branch in leafPath(), fruitSvg() or bugSvg(). */
+const TREES = [
+    { name: 'Apfelbaum', bark: '#7a5236', barkDark: '#5e3d27', foliage: '#a9d46e', leaf: '#84cc74', leafLine: '#2f7d3a', leafShape: 'oval', fruit: 'apple', fruitFill: '#e85d45', fruitLine: '#8f1d12', blossom: '#ffd3df' },
+    { name: 'Kirschbaum', bark: '#6d4034', barkDark: '#4f2c24', foliage: '#f4c4d2', leaf: '#93d07c', leafLine: '#2f7d3a', leafShape: 'pointed', fruit: 'cherry', fruitFill: '#cf2450', fruitLine: '#7a0f2b', blossom: '#ffffff' },
+    { name: 'Zitronenbaum', bark: '#8a6a45', barkDark: '#69502f', foliage: '#8fca7a', leaf: '#5fb56a', leafLine: '#1f6b3a', leafShape: 'pointed', fruit: 'lemon', fruitFill: '#f7d842', fruitLine: '#9a7b00', blossom: '#fff8dc' },
+    { name: 'Birnbaum', bark: '#77583c', barkDark: '#58402a', foliage: '#b7d97a', leaf: '#9ccf6a', leafLine: '#3f7d2a', leafShape: 'round', fruit: 'pear', fruitFill: '#cfdc5a', fruitLine: '#6b7a12', blossom: '#ffeef3' },
+    { name: 'Eiche', bark: '#6b4e37', barkDark: '#4c3625', foliage: '#8dbb62', leaf: '#6fae5c', leafLine: '#2c5e2a', leafShape: 'lobed', fruit: 'acorn', fruitFill: '#c99a5b', fruitLine: '#6b4a1e', blossom: '#f6f1c9' },
+    { name: 'Pflaumenbaum', bark: '#5f4636', barkDark: '#433024', foliage: '#9ccf8a', leaf: '#7cc08a', leafLine: '#256b45', leafShape: 'oval', fruit: 'plum', fruitFill: '#7b5ad1', fruitLine: '#3f2a86', blossom: '#f1e4ff' },
+    { name: 'Herbstbuche', bark: '#6f5a4a', barkDark: '#4f3f33', foliage: '#f3b562', leaf: '#f08c3a', leafLine: '#9a4310', leafShape: 'pointed', fruit: 'acorn', fruitFill: '#b0713a', fruitLine: '#5c3413', blossom: '#ffe1b0' },
+];
+// Conifer for small reviews: few files make no fan, but a slim fir with branch tiers does.
+const FIR = { name: 'Tanne', bark: '#5c4231', barkDark: '#3f2c20', foliage: '#3f8f5a', leaf: '#56ad70', leafLine: '#1d5a34', leafShape: 'needle', fruit: 'acorn', fruitFill: '#b07a45', fruitLine: '#5c3413', blossom: '#fff3b0' };
+// Up to this many crown files a fir grows automatically, above that a broadleaf tree. Switchable via "Mehr → Baumform".
+const FIR_MAX = 8;
+const BIRDS = [
+    { name: 'Blaumeise', body: '#5b8fd1', belly: '#ffe07a', beak: '#3b3b3b' },
+    { name: 'Rotkehlchen', body: '#8a6a4f', belly: '#f08a3c', beak: '#3b3b3b' },
+    { name: 'Amsel', body: '#34312e', belly: '#4c4844', beak: '#f5a524' },
+    { name: 'Kanarienvogel', body: '#f4cf3d', belly: '#fff2b3', beak: '#e58a2b' },
+    { name: 'Gimpel', body: '#56616d', belly: '#e9604f', beak: '#2b2b2b' },
+];
+const FLOWERS = [
+    { kind: 'daisy', petal: '#f06292', center: '#ffd54f', n: 6 },
+    { kind: 'daisy', petal: '#ffffff', center: '#ffca28', n: 9 },
+    { kind: 'tulip', petal: '#ef5350', center: '#c62828', n: 3 },
+    { kind: 'daisy', petal: '#8e6fd8', center: '#fff59d', n: 5 },
+    { kind: 'daisy', petal: '#ffb300', center: '#6d4c41', n: 11 },
+    { kind: 'tulip', petal: '#ffb74d', center: '#f57c00', n: 3 },
+];
+const BUGS = ['ladybug', 'beetle', 'caterpillar'];
+
+function leafPath(shape, r) {
+    if (shape === 'needle') {
+        return `M0 ${-r * 1.5}L${r * .2} ${-r * .2}L0 ${r * 1.2}L${-r * .2} ${-r * .2}Z`;
+    }
+    if (shape === 'pointed') {
+        return `M0 ${-r * 1.45}C${r * .8} ${-r * .5} ${r * .7} ${r * .7} 0 ${r * 1.15}C${-r * .7} ${r * .7} ${-r * .8} ${-r * .5} 0 ${-r * 1.45}Z`;
+    }
+    if (shape === 'round') {
+        return `M0 ${-r * 1.2}C${r * 1.25} ${-r * .9} ${r * 1.2} ${r * .9} 0 ${r * 1.1}C${-r * 1.2} ${r * .9} ${-r * 1.25} ${-r * .9} 0 ${-r * 1.2}Z`;
+    }
+    if (shape === 'lobed') {
+        const s = r / 10;
+        return `M0 ${-13 * s}C${4 * s} ${-13 * s} ${5 * s} ${-9 * s} ${4 * s} ${-7 * s}C${9 * s} ${-8 * s} ${10 * s} ${-3 * s} ${6 * s} ${-1 * s}C${11 * s} ${0} ${11 * s} ${6 * s} ${6 * s} ${6 * s}C${7 * s} ${10 * s} ${2 * s} ${12 * s} 0 ${11 * s}C${-2 * s} ${12 * s} ${-7 * s} ${10 * s} ${-6 * s} ${6 * s}C${-11 * s} ${6 * s} ${-11 * s} 0 ${-6 * s} ${-1 * s}C${-10 * s} ${-3 * s} ${-9 * s} ${-8 * s} ${-4 * s} ${-7 * s}C${-5 * s} ${-9 * s} ${-4 * s} ${-13 * s} 0 ${-13 * s}Z`;
+    }
+    return `M0 ${-r * 1.3}C${r} ${-r * .5} ${r * .9} ${r * .7} 0 ${r * 1.1}C${-r * .9} ${r * .7} ${-r} ${-r * .5} 0 ${-r * 1.3}Z`;
+}
+
+function fruitSvg(kind, r, fill, line) {
+    const stem = `<path d="M0 ${-r * .8}q${r * .1} ${-r * .5} ${r * .45} ${-r * .65}" fill="none" stroke="#5e3d27" stroke-width="2" stroke-linecap="round"/>`;
+    const st = `fill="${fill}" stroke="${line}" stroke-width="1.6"`;
+    if (kind === 'cherry') {
+        return `<path d="M${-r * .45} ${r * .1}Q${-r * .2} ${-r * .9} ${r * .2} ${-r * 1.15}Q${r * .3} ${-r * .5} ${r * .5} ${r * .15}" fill="none" stroke="#3f7d2a" stroke-width="1.8"/>
+            <circle cx="${-r * .45}" cy="${r * .4}" r="${r * .6}" ${st}/><circle cx="${r * .5}" cy="${r * .45}" r="${r * .6}" ${st}/>`;
+    }
+    if (kind === 'lemon') {
+        return `<path d="M${-r * 1.25} 0Q${-r * .9} ${-r * .95} 0 ${-r * .85}Q${r * .9} ${-r * .95} ${r * 1.25} 0Q${r * .9} ${r * .95} 0 ${r * .85}Q${-r * .9} ${r * .95} ${-r * 1.25} 0Z" ${st}/>`;
+    }
+    if (kind === 'pear') {
+        return `${stem}<path d="M0 ${-r}C${r * .55} ${-r} ${r * .4} ${-r * .2} ${r * .85} ${r * .3}C${r * 1.15} ${r * 1.15} ${-r * 1.15} ${r * 1.15} ${-r * .85} ${r * .3}C${-r * .4} ${-r * .2} ${-r * .55} ${-r} 0 ${-r}Z" ${st}/>`;
+    }
+    if (kind === 'acorn') {
+        return `<path d="M${-r * .8} ${-r * .15}Q${-r * .8} ${r * 1.1} 0 ${r * 1.2}Q${r * .8} ${r * 1.1} ${r * .8} ${-r * .15}Z" ${st}/>
+            <path d="M${-r * .95} ${-r * .1}Q${-r * .9} ${-r} 0 ${-r}Q${r * .9} ${-r} ${r * .95} ${-r * .1}Z" fill="${line}" stroke="${line}" stroke-width="1.4"/>
+            <path d="M0 ${-r}v${-r * .35}" stroke="${line}" stroke-width="2" stroke-linecap="round"/>`;
+    }
+    if (kind === 'plum') {
+        return `${stem}<ellipse rx="${r * .9}" ry="${r}" ${st}/><path d="M0 ${-r * .85}Q${r * .3} 0 0 ${r * .85}" fill="none" stroke="${line}" stroke-width="1" opacity=".6"/>`;
+    }
+    return `${stem}<circle r="${r}" ${st}/><ellipse cx="${-r * .35}" cy="${-r * .4}" rx="${r * .22}" ry="${r * .14}" fill="#fff" opacity=".45"/>`;
+}
+
+function bugSvg(kind) {
+    if (kind === 'beetle') {
+        return `<g><path d="M-7 -3l-4 -3M-7 1h-5M-6 5l-4 3M7 -3l4 -3M7 1h5M6 5l4 3" stroke="#1b1b1b" stroke-width="1.2"/><ellipse rx="7" ry="8.5" cy="1" fill="#2e9e6b" stroke="#145238" stroke-width="1.2"/><path d="M0 -6v15" stroke="#145238" stroke-width="1"/><circle cy="-8" r="3.6" fill="#1b1b1b"/></g>`;
+    }
+    if (kind === 'caterpillar') {
+        return `<g><circle cx="-8" cy="2" r="4" fill="#8bc34a" stroke="#4a7a1c"/><circle cx="-2" cy="0" r="4.4" fill="#9ccc65" stroke="#4a7a1c"/><circle cx="4" cy="1" r="4.4" fill="#8bc34a" stroke="#4a7a1c"/><circle cx="10" cy="-2" r="4.6" fill="#d9534f" stroke="#7d1f1b"/><circle cx="11.5" cy="-3" r=".9" fill="#fff"/></g>`;
+    }
+    return `<g><path d="M-7 -3l-4 -3M-7 1h-5M-6 5l-4 3M7 -3l4 -3M7 1h5M6 5l4 3" stroke="#1b1b1b" stroke-width="1.2"/><ellipse rx="7.5" ry="8" cy="1" fill="#e53935" stroke="#7d1512" stroke-width="1.2"/><path d="M0 -6v15" stroke="#7d1512" stroke-width="1"/><circle cx="-3.4" cy="-1" r="1.5"/><circle cx="3.4" cy="-1" r="1.5"/><circle cx="-3" cy="4.5" r="1.3"/><circle cx="3" cy="4.5" r="1.3"/><circle cy="-8" r="3.6" fill="#1b1b1b"/></g>`;
+}
+
+function birdSvg(b, flip) {
+    return `<g transform="scale(${flip ? -1 : 1} 1)"><path d="M-14 2l-12 -5l2 9z" fill="${b.body}"/><ellipse rx="16" ry="11.5" fill="${b.body}"/><ellipse cx="2" cy="4" rx="11" ry="7" fill="${b.belly}"/>
+        <circle cx="13" cy="-9" r="7.5" fill="${b.body}"/><path d="M19.5 -10l8 2.5l-8 2.5z" fill="${b.beak}"/><circle cx="15" cy="-10.5" r="1.6" fill="#fff"/><circle cx="15.4" cy="-10.5" r=".9" fill="#111"/>
+        <path d="M-9 -3q7 -9 15 -1q-7 9 -15 1z" fill="#000" opacity=".2"/><path d="M-2 11v6M4 11v6" stroke="#6b4a2a" stroke-width="1.6" stroke-linecap="round"/></g>`;
+}
+
+function flowerSvg(fl, height) {
+    let head = '';
+    if (fl.kind === 'tulip') {
+        head = `<path d="M-9 -4q-2 -14 3 -16l6 7l6 -7q5 2 3 16q-9 9 -18 0z" fill="${fl.petal}" stroke="${fl.center}" stroke-width="1.3"/>`;
+    } else {
+        for (let i = 0; i < fl.n; i++) {
+            head += `<ellipse rx="4.6" ry="8.5" cy="-9.5" transform="rotate(${(360 / fl.n) * i})" fill="${fl.petal}" stroke="#00000022"/>`;
+        }
+        head += `<circle r="5.2" fill="${fl.center}"/>`;
+    }
+    return `<path d="M0 0Q${height * .12} ${-height * .5} 0 ${-height}" fill="none" stroke="#4f8a34" stroke-width="3" stroke-linecap="round"/>
+        <path d="M0 ${-height * .35}q12 -10 16 2q-10 6 -16 -2z" fill="#6fae4a"/><g transform="translate(0 ${-height})">${head}</g>`;
+}
+
+/* ------------------------------------------------------------------ Scenery */
+const mix = (a, b, t) => {
+    const parse = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const A = parse(a);
+    const B = parse(b);
+    return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('');
+};
+function mulberry(a) {
+    return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+let gradientId = 0;
+/** Mountain range or hills: gradient from ridge into haze, bright ridge as light edge. */
+function ridge(rand, base, amp, step, top, bottom, sharp, crest) {
+    const points = [];
+    for (let x = -6400; x <= 6400; x += step * (0.6 + rand() * 0.8)) { points.push([x, base - rand() * amp]); }
+    let d = `M-30000 ${base}L${n1(points[0][0])} ${n1(points[0][1])}`;
+    let shade = '';
+    for (let i = 1; i < points.length; i++) {
+        const [x, y] = points[i];
+        if (sharp) {
+            d += `L${n1(x)} ${n1(y)}`;
+            const prev = points[i - 1];
+            // shadow flank right of each peak
+            if (prev[1] < y) { shade += `M${n1(prev[0])} ${n1(prev[1])}L${n1(x)} ${n1(y)}L${n1(x)} ${base + 60}L${n1(prev[0] - (x - prev[0]) * 0.35)} ${base + 60}Z`; }
+            continue;
+        }
+        const next = points[i + 1] || [x, y];
+        d += `Q${n1(x)} ${n1(y)} ${n1((x + next[0]) / 2)} ${n1((y + next[1]) / 2)}`;
+    }
+    d += `L30000 ${base}`;
+    const id = 'rg' + gradientId++;
+    return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${base - amp}" x2="0" y2="${base + 40}"><stop offset="0" stop-color="${top}"/><stop offset="1" stop-color="${bottom}"/></linearGradient>
+        <path d="${d}V60H-30000Z" fill="url(#${id})"/>${shade ? `<path d="${shade}" fill="#1b2f8a" opacity=".16"/>` : ''}${crest ? `<path d="${d}" fill="none" stroke="${crest}" stroke-width="7" stroke-linejoin="round" opacity=".55"/>` : ''}`;
+}
+/** Cloud tower in four tones: cool shadow bottom right, warm light top left. */
+function cumulus(rand, cx, baseY, w, h) {
+    const puffs = [];
+    const towers = 3 + Math.floor(rand() * 3);
+    for (let t = 0; t < towers; t++) {
+        const tx = cx + (rand() - 0.5) * w * 0.75;
+        const th = h * (0.4 + rand() * 0.6);
+        const tw = w * (0.22 + rand() * 0.24);
+        for (let i = 0; i < 30; i++) {
+            const v = Math.pow(rand(), 0.8);
+            const half = (tw * (1 - v * 0.72)) / 2;
+            puffs.push([tx + (rand() * 2 - 1) * half, baseY - v * th, 34 + (0.1 + rand() * 0.1) * tw * (1.2 - v * 0.65)]);
+        }
+    }
+    for (let i = 0; i < w / 55; i++) { puffs.push([cx + (rand() - 0.5) * w * 1.05, baseY - rand() * h * 0.1, 60 + rand() * 80]); }
+    const layer = (dx, dy, k) => puffs.map(([x, y, r]) => `<circle cx="${n1(x + dx)}" cy="${n1(y + dy)}" r="${n1(r * k)}"/>`).join('');
+    return `<g fill="#7f93dc">${layer(26, 34, 1.02)}</g><g fill="#b4c3f2">${layer(12, 16, 1)}</g><g fill="#e9eefd">${layer(0, 0, 0.95)}</g><g fill="#ffffff">${layer(-12, -20, 0.74)}</g><g fill="#fff6e0" opacity=".7">${layer(-20, -30, 0.34)}</g>`;
+}
+
+/* ------------------------------------------------------------------ Sprites
+   Embedded images (animals, flowers, sky objects, bugs). Without them the view draws simple shapes of its own. */
+const SPR = DATA.sprites || {};
+document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="position:absolute"><defs>${Object.entries(SPR).map(([cat, list]) => list.map((item, i) => `<image id="spr-${cat}-${i}" href="${item.src}" x="-50" y="-50" width="100" height="100"/>`).join('')).join('')}</defs></svg>`);
+function sprite(cat, index, size, flip) {
+    const list = SPR[cat] || [];
+    if (list.length === 0) { return null; }
+    const i = (index + (seed() % 97)) % list.length;
+    return { svg: `<use href="#spr-${cat}-${i}" transform="scale(${(flip ? -1 : 1) * size / 100} ${size / 100})"/>`, where: list[i].where, name: list[i].name };
+}
+
+/* ------------------------------------------------------------------ State */
+// Key per repository and review: the same id in two projects does not share progress.
+const KEY = 'review-tree/v2/' + (DATA.repoRoot || '') + '#' + DATA.id;
+const LEVEL_KEYS = ['root', 'trunk', 'branch', 'twig', 'leaf', 'flower', 'bird', 'cloud'];
+const SEV_KEYS = ['block', 'frage', 'klein'];
+/** Accepts only what the view understands: state also comes from imports and from disk. */
+function cleanState(raw) {
+    const out = { files: {}, dice: 0 };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) { return out; }
+    for (const key of ['dice', 'updated', 'resetAt']) { if (Number.isFinite(raw[key])) { out[key] = raw[key]; } }
+    for (const key of ['by', 'shape']) { if (typeof raw[key] === 'string') { out[key] = raw[key]; } }
+    if (!raw.files || typeof raw.files !== 'object' || Array.isArray(raw.files)) { return out; }
+    for (const [path, e] of Object.entries(raw.files)) {
+        if (!e || typeof e !== 'object') { continue; }
+        const entry = {};
+        if (typeof e.done === 'string') { entry.done = e.done; }
+        if (e.flag === true) { entry.flag = true; }
+        if (typeof e.note === 'string') { entry.note = e.note; }
+        if (LEVEL_KEYS.includes(e.level)) { entry.level = e.level; }
+        if (Number.isFinite(e.t)) { entry.t = e.t; }
+        if (e.checks && typeof e.checks === 'object') { entry.checks = Object.fromEntries(Object.entries(e.checks).filter(([k, v]) => /^\d+$/.test(k) && typeof v === 'boolean')); }
+        if (Array.isArray(e.findings)) {
+            const list = e.findings.filter((x) => x && Number.isInteger(x.line) && SEV_KEYS.includes(x.sev) && typeof x.text === 'string');
+            if (list.length) { entry.findings = list.map((x) => ({ line: x.line, sev: x.sev, text: x.text })); }
+        }
+        out.files[path] = entry;
+    }
+    return out;
+}
+/** Merges two states: per file the newer entry wins; a reset applies to everything before it. */
+function mergeState(mine, other) {
+    const out = { ...other, ...mine, files: {} };
+    out.resetAt = Math.max(mine.resetAt || 0, other.resetAt || 0) || undefined;
+    for (const path of new Set([...Object.keys(other.files), ...Object.keys(mine.files)])) {
+        const a = mine.files[path];
+        const b = other.files[path];
+        const pick = !b || (a && (a.t || 0) >= (b.t || 0)) ? a : b;
+        if (pick && (pick.t || 0) >= (out.resetAt || 0)) { out.files[path] = pick; }
+    }
+    return out;
+}
+const readLocal = () => { try { return cleanState(JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { return cleanState(null); } };
+let S = readLocal();
+const SERVED = location.protocol === 'http:' || location.protocol === 'https:';
+let pushTimer = 0;
+let pushFailed = false;
+function pushState(keepalive = false) {
+    clearTimeout(pushTimer);
+    pushTimer = 0;
+    fetch('state', { method: 'PUT', keepalive, headers: { 'Content-Type': 'application/json', 'X-Review-Tree': '1' }, body: JSON.stringify(S) })
+        .then((r) => { if (!r.ok) { throw new Error(String(r.status)); } pushFailed = false; return r.json(); })
+        // The server merges with the state on disk (second tab, other browser) and returns the result.
+        .then((merged) => adopt(merged))
+        .catch(() => { if (!pushFailed) { pushFailed = true; toast('Speichern in state.json fehlgeschlagen. Läuft „review-tree serve“ noch?'); } });
+}
+const save = () => {
+    S.updated = Date.now();
+    // A second tab may have checked off other files meanwhile: keep its entries.
+    S = mergeState(S, readLocal());
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* continue without storage */ }
+    if (SERVED) { clearTimeout(pushTimer); pushTimer = setTimeout(pushState, 350); }
+};
+/** Adopts a merged state if it contains something missing here. */
+function adopt(incoming) {
+    const merged = mergeState(S, cleanState(incoming));
+    if (JSON.stringify(merged.files) === JSON.stringify(S.files)) { return false; }
+    S = merged;
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* ignore */ }
+    // Do not redraw while a note or finding is being typed.
+    if (!document.activeElement || !document.activeElement.matches('textarea, input')) { render(); }
+    return true;
+}
+window.addEventListener('pagehide', () => { if (SERVED && pushTimer) { pushState(true); } });
+let editorUrl = DATA.editorUrl || '';
+try { editorUrl = localStorage.getItem('review-tree/editor') ?? editorUrl; } catch { /* keep default */ }
+
+const F = DATA.files.map((f, i) => ({ ...f, i, name: f.path.split('/').pop() }));
+// After a rename the entry of the old path still applies.
+const st = (f) => S.files[f.path] || (f.oldPath && S.files[f.oldPath]) || {};
+const mut = (f) => {
+    if (!S.files[f.path]) { S.files[f.path] = f.oldPath && S.files[f.oldPath] ? { ...S.files[f.oldPath] } : {}; }
+    S.files[f.path].t = Date.now();
+    return S.files[f.path];
+};
+const lvl = (f) => st(f).level || f.level;
+let theme = 'day';
+try { theme = localStorage.getItem('review-tree/theme') || 'day'; } catch { /* keep default */ }
+if (!['day', 'night', 'tech', 'techdark'].includes(theme)) { theme = 'day'; }
+const isTech = () => theme === 'tech' || theme === 'techdark';
+const byFolder = () => S.by === 'folder';
+const FG = new Map();
+let folderGroups = [];
+const subOf = new Map();
+const grp = (f) => (byFolder() ? FG.get(f.i) : f.group) || 'Umgehängt';
+const SEP = '\u001f';
+const isDone = (f) => st(f).done === f.hash;
+const isStale = (f) => Boolean(st(f).done) && st(f).done !== f.hash;
+const SEVERITY = { block: { name: 'Blocker', color: '#d92d20' }, frage: { name: 'Frage', color: '#f79009' }, klein: { name: 'Kleinigkeit', color: '#667085' } };
+const findings = (f) => st(f).findings || [];
+const isFlag = (f) => Boolean(st(f).flag) || findings(f).length > 0;
+const worst = (f) => ['block', 'frage', 'klein'].find((sev) => findings(f).some((x) => x.sev === sev));
+const onTree = (f) => TREE.includes(lvl(f));
+const groupNames = () => { const names = byFolder() ? [...folderGroups] : DATA.groups.map((g) => g.name); if (F.some((f) => onTree(f) && grp(f) === 'Umgehängt')) { names.push('Umgehängt'); } return [...new Set(names)]; };
+const place = (f) => (onTree(f) ? grp(f) + (subOf.get(f.i) ? ' › ' + subOf.get(f.i) : '') : '');
+
+/** Splits files along the folder structure into at most `target` bundles. Tests stay with the file they test. */
+function folderClusters(files, target) {
+    const dirOf = (f) => f.path.split('/').slice(0, -1);
+    const stem = (f) => f.name.replace(/\.[^.]+$/, '');
+    const subject = new Map();
+    const plain = [];
+    const loose = [];
+    for (const f of files) {
+        const wanted = f.test ? stem(f).replace(/(Test|Spec|[._-]test|[._-]spec)$/, '') : null;
+        const target0 = wanted ? files.find((x) => !x.test && stem(x) === wanted) : null;
+        if (target0) { subject.set(f, target0); } else if (f.test && files.some((x) => !x.test)) { loose.push(f); } else { plain.push(f); }
+    }
+    if (plain.length === 0) { return []; }
+    // Merge bottom-up: each folder is a bundle; the smallest moves to its closest relative.
+    const byDir = new Map();
+    for (const f of plain) {
+        const key = dirOf(f).join('/');
+        if (!byDir.has(key)) { byDir.set(key, { dir: dirOf(f), files: [], parts: [{ dir: dirOf(f), n: 0 }] }); }
+        const c = byDir.get(key);
+        c.files.push(f);
+        c.parts[0].n++;
+    }
+    const clusters = [...byDir.values()];
+    const common = (a, b) => { let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) { i++; } return i; };
+    const limit = loose.length ? Math.max(1, target - 1) : target;
+    while (clusters.length > limit) {
+        const small = clusters.reduce((a, b) => (b.files.length < a.files.length || (b.files.length === a.files.length && b.dir.length > a.dir.length) ? b : a));
+        let best = null;
+        for (const c of clusters) {
+            if (c === small) { continue; }
+            const near = common(c.dir, small.dir);
+            if (!best || near > best.near || (near === best.near && c.files.length < best.c.files.length)) { best = { c, near }; }
+        }
+        best.c.dir = best.c.dir.slice(0, best.near);
+        best.c.files.push(...small.files);
+        best.c.parts.push(...small.parts);
+        clusters.splice(clusters.indexOf(small), 1);
+    }
+    const last = (dir) => dir[dir.length - 1] || 'Basis';
+    for (const c of clusters) {
+        const parts = [...c.parts].sort((a, b) => b.n - a.n);
+        const top = parts.find((x) => x.dir.length === c.dir.length);
+        // A folder with its subfolders is named after the folder, otherwise after its largest part.
+        c.name = top || parts.length === 1 ? last(c.dir) : last(parts[0].dir) + ' u. a.';
+    }
+    for (const c of clusters) {
+        if (clusters.some((x) => x !== c && x.name === c.name) && c.dir.length > 1 && !c.name.endsWith(' u. a.')) { c.long = c.dir.slice(-2).join('/'); }
+    }
+    clusters.forEach((c, i) => { c.name = c.long || c.name; if (clusters.findIndex((x) => x.name === c.name) !== i) { c.name += ' ' + (i + 1); } });
+    for (const [f, target0] of subject) { clusters.find((c) => c.files.includes(target0)).files.push(f); }
+    const others = [];
+    for (const f of loose) {
+        const parts = dirOf(f).map((x) => x.toLowerCase());
+        const home = clusters.find((c) => c.parts.some((x) => x.dir.length && parts.includes(x.dir[x.dir.length - 1].toLowerCase())));
+        (home ? home.files : others).push(f);
+    }
+    if (others.length) { clusters.push({ dir: [], name: 'Tests', files: others, parts: [] }); }
+    const first = (c) => Math.min(...c.files.map((f) => files.indexOf(f)));
+    const rank = (c) => Math.min(...c.files.map((f) => ORDER.indexOf(lvl(f))));
+    for (const c of clusters) { c.files.sort((a, b) => files.indexOf(a) - files.indexOf(b)); }
+    return clusters.sort((a, b) => rank(a) - rank(b) || first(a) - first(b));
+}
+
+/** Split folders top-down: the largest folder breaks into its subfolders until `target` is reached. */
+function splitDirs(files, target) {
+    const dirOf = (f) => f.path.split('/').slice(0, -1);
+    if (files.length === 0) { return []; }
+    let prefix = dirOf(files[0]);
+    for (const f of files) {
+        const d = dirOf(f);
+        let i = 0;
+        while (i < prefix.length && prefix[i] === d[i]) { i++; }
+        prefix = prefix.slice(0, i);
+    }
+    const descend = (c) => {
+        while (!c.fixed) {
+            const keys = new Set(c.files.map((f) => dirOf(f)[c.dir.length] ?? ''));
+            if (keys.size !== 1 || keys.has('')) { return; }
+            c.dir = [...c.dir, [...keys][0]];
+        }
+    };
+    const clusters = [{ dir: prefix, files: [...files], fixed: false }];
+    descend(clusters[0]);
+    while (clusters.length < target) {
+        const c = clusters.filter((x) => !x.fixed && x.files.length >= 4).sort((a, b) => b.files.length - a.files.length)[0];
+        if (!c) { break; }
+        const parts = new Map();
+        for (const f of c.files) {
+            const key = dirOf(f)[c.dir.length] ?? '';
+            if (!parts.has(key)) { parts.set(key, []); }
+            parts.get(key).push(f);
+        }
+        let list = [...parts].map(([key, fs]) => ({ dir: key ? [...c.dir, key] : c.dir, files: fs, fixed: !key, direct: !key }));
+        const room = target - (clusters.length - 1);
+        if (list.length > room) {
+            const keep = list.filter((x) => !x.direct).sort((a, b) => b.files.length - a.files.length).slice(0, Math.max(1, room - 1));
+            const rest = list.filter((x) => !keep.includes(x));
+            list = [...keep, { dir: c.dir, files: rest.flatMap((x) => x.files), fixed: true, rest: rest.length > 1 || !rest[0].direct }];
+        }
+        list.forEach(descend);
+        clusters.splice(clusters.indexOf(c), 1, ...list);
+    }
+    const last = (dir) => dir[dir.length - 1] || 'Basis';
+    for (const c of clusters) { c.name = c.rest ? last(c.dir) + ' (übrige)' : c.direct ? last(c.dir) + ' (direkt)' : last(c.dir); }
+    for (const c of clusters) { if (clusters.some((x) => x !== c && x.name === c.name) && c.dir.length > 1) { c.long = c.dir.slice(-2).join('/'); } }
+    clusters.forEach((c, i) => { c.name = c.long || c.name; if (clusters.findIndex((x) => x.name === c.name) !== i) { c.name += ' ' + (i + 1); } });
+    const rank = (c) => Math.min(...c.files.map((f) => ORDER.indexOf(lvl(f))));
+    return clusters.sort((a, b) => rank(a) - rank(b) || b.files.length - a.files.length);
+}
+
+function restructure() {
+    FG.clear();
+    folderGroups = [];
+    if (!byFolder()) { return; }
+    const tree = F.filter((f) => TREE.includes(lvl(f)));
+    for (const c of splitDirs(tree, 8)) {
+        folderGroups.push(c.name);
+        for (const f of c.files) { FG.set(f.i, c.name); }
+    }
+}
+
+/** Twigs of a branch: explicit subtopics from the classification, otherwise the folders. */
+function subsFor(files, target) {
+    if (!byFolder() && files.some((f) => f.sub)) {
+        const map = new Map();
+        for (const f of files) {
+            const key = f.sub || 'Übriges';
+            if (!map.has(key)) { map.set(key, { name: key, files: [] }); }
+            map.get(key).files.push(f);
+        }
+        return [...map.values()];
+    }
+    if (target < 2 || files.length < 4) { return [{ name: '', files }]; }
+    const clusters = byFolder() ? splitDirs(files, target) : folderClusters(files, target);
+    return clusters.length > 1 ? clusters : [{ name: '', files }];
+}
+function ordered() {
+    const groups = groupNames();
+    return [...F].sort((a, b) => ORDER.indexOf(lvl(a)) - ORDER.indexOf(lvl(b)) || groups.indexOf(grp(a)) - groups.indexOf(grp(b)) || (subOf.get(a.i) || '').localeCompare(subOf.get(b.i) || '') || a.order - b.order || a.path.localeCompare(b.path));
+}
+const seed = () => hash(DATA.id) + (S.dice || 0) * 7919;
+
+let sel = null;
+let filter = null;
+let listMode = 'all';
+let justDone = null;
+const view = { x: 0, y: 0, k: 1 };
+let bounds = { x0: -400, x1: 400, y0: -600, y1: 200 };
+let paintJob = null;
+let paintedKey = '';
+let paintMs = 0;
+const paintBox = { x0: 0, y0: 0, q: 1 };
+const pos = new Map();
+const groupBox = new Map();
+
+/* ------------------------------------------------------------------ Layout */
+const baseName = (f) => {
+    const base = f.name.replace(/(\.html)?\.[a-z0-9]+$/i, '');
+    return /^(index|main|base)$/i.test(base) ? f.path.split('/').slice(-2, -1)[0] || base : base;
+};
+// Prefixes shared by many files (e.g. "shop-checkout-widget-") say nothing and cost space.
+const sharedPrefixes = (() => {
+    const counts = new Map();
+    for (const f of F) {
+        const parts = baseName(f).split('-');
+        for (let k = 2; k < parts.length && k <= 5; k++) { const key = parts.slice(0, k).join('-') + '-'; counts.set(key, (counts.get(key) || 0) + 1); }
+    }
+    return [...counts].filter(([, n]) => n >= 4).map(([key]) => key).sort((a, b) => b.length - a.length);
+})();
+function labelLines(f) {
+    let base = baseName(f);
+    const prefix = sharedPrefixes.find((key) => base.startsWith(key) && base.length > key.length);
+    if (prefix) { base = base.slice(prefix.length); }
+    const parts = base.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[-_.])/);
+    const lines = [];
+    let current = '';
+    for (const part of parts) {
+        if (current && (current + part).length > 14) { lines.push(current); current = part; } else { current += part; }
+    }
+    lines.push(current);
+    if (lines.length > 2) {
+        // For long names the start and end carry the most meaning.
+        const tail = lines.slice(-1)[0];
+        return [lines[0].slice(0, 14), ('…' + lines.slice(1, -1).join('').slice(-(13 - Math.min(tail.length, 10))) + tail).slice(-15)];
+    }
+    return lines.map((line) => (line.length > 16 ? line.slice(0, 15) + '…' : line));
+}
+
+function taper(points, w0, w1) {
+    const left = [];
+    const right = [];
+    const last = points.length - 1;
+    points.forEach((p, i) => {
+        const a = points[Math.max(0, i - 1)];
+        const b = points[Math.min(last, i + 1)];
+        let dx = b[0] - a[0];
+        let dy = b[1] - a[1];
+        const len = Math.hypot(dx, dy) || 1;
+        dx /= len; dy /= len;
+        const w = (w0 + ((w1 - w0) * i) / Math.max(1, last)) / 2;
+        left.push(`${n1(p[0] - dy * w)} ${n1(p[1] + dx * w)}`);
+        right.push(`${n1(p[0] + dy * w)} ${n1(p[1] - dx * w)}`);
+    });
+    return `M${left.join('L')}L${right.reverse().join('L')}Z`;
+}
+
+const SPACING = { root: 104, branch: 92, twig: 88, leaf: 86 };
+const ROW_GAP = { root: 98, branch: 72, twig: 70, leaf: 68 };
+
+/** Fan of branches (upwards) or roots (downwards): one sector per group, one radius per level. */
+function fan(files, o) {
+    const out = { nodes: [], wood: [], light: [], limbs: [], stems: [], sectors: [], maxR: o.r0 };
+    if (files.length === 0) { return out; }
+    const groups = groupNames().filter((g) => files.some((f) => grp(f) === g));
+    const spread = clamp(o.spreadMin + files.length * o.spreadPer, o.spreadMin, o.spreadMax);
+    const gap = groups.length > 1 ? (o.subs ? 0.17 : 0.07) : 0;
+    const avail = 2 * spread - gap * (groups.length - 1);
+    const weights = groups.map((g) => Math.max(3, files.filter((f) => grp(f) === g).length));
+    const sum = weights.reduce((a, b) => a + b, 0);
+    let start = -spread;
+    const sectors = groups.map((g, i) => {
+        const th = (avail * weights[i]) / sum;
+        const sector = { g, th, mid: start + th / 2, nodes: [], maxR: o.r0 };
+        start += th + gap;
+        return sector;
+    });
+    const P = (a, r) => [o.cx + r * Math.sin(a), o.cy + o.s * r * Math.cos(a)];
+
+    for (const sector of sectors) {
+        const mine = files.filter((f) => grp(f) === sector.g);
+        const room = clamp(Math.floor((sector.th * (o.r0 + 330)) / 84), 1, 6);
+        sector.subs = o.subs ? subsFor(mine, room) : [{ name: '', files: mine }];
+        sector.subs.forEach((sub) => {
+            sub.maxR = 0;
+            if (o.subs) { for (const f of sub.files) { subOf.set(f.i, sub.name); } }
+        });
+    }
+
+    // Twigs are staggered along the branch: only as many sit side by side as fit on this radius
+    // including labels; the rest follow further out. Each twig runs from inside to
+    // outside (branches, then twigs, then leaves) without gaps.
+    const CELL = 88;
+    for (const sector of sectors) {
+        // Small twigs first: little room inside, similarly long twigs stand side by side further out.
+        const rest = [...sector.subs].sort((a, b) => a.files.length - b.files.length);
+        let r0 = o.r0;
+        let tier = 0;
+        while (rest.length) {
+            const side = clamp(Math.floor((r0 * sector.th) / CELL), 1, rest.length);
+            const now = rest.splice(0, side);
+            let end = r0;
+            now.forEach((sub, j) => {
+                sub.th = sector.th / side;
+                sub.mid = sector.mid - sector.th / 2 + sub.th * (j + 0.5);
+                sub.from = r0;
+                sub.tier = tier;
+                const si = sector.subs.indexOf(sub);
+                let r = r0;
+                for (const band of o.bands) {
+                    const list = sub.files.filter((f) => lvl(f) === band);
+                    let i = 0;
+                    while (i < list.length) {
+                        const capacity = Math.max(1, Math.floor((r * sub.th) / SPACING[band]));
+                        const m = Math.min(capacity, list.length - i);
+                        for (let q = 0; q < m; q++) {
+                            const f = list[i + q];
+                            const rr = r + ((hash(f.path) % 9) - 4);
+                            sector.nodes.push({ f, a: sub.mid + ((q - (m - 1) / 2) * SPACING[band]) / r, r: rr, k: si });
+                            sector.maxR = Math.max(sector.maxR, rr);
+                            sub.maxR = Math.max(sub.maxR, rr);
+                        }
+                        i += m; r += ROW_GAP[band];
+                    }
+                }
+                end = Math.max(end, r);
+            });
+            r0 = end + 54;
+            tier++;
+        }
+    }
+
+    const forkR = o.r0 - 80;
+    const ease = (t) => t * t * (3 - 2 * t);
+    for (const sector of sectors) {
+        const count = sector.nodes.length;
+        if (count === 0) { continue; }
+        const K = sector.subs.length;
+        const spineAngle = (k, r) => {
+            // A twig runs along the branch and splits off just before its tier, behind the inner twigs.
+            const from = sector.subs[k].tier ? sector.subs[k].from - 84 : forkR;
+            const t = clamp((r - from) / (sector.subs[k].tier ? 80 : 110), 0, 1);
+            const target = sector.subs[k].mid;
+            return sector.mid + (target - sector.mid) * ease(t) + Math.sin(r / 90 + k * 2 + sector.mid * 5) * 0.018 * t;
+        };
+        const mainW = clamp(9 + Math.sqrt(count) * 3.4, 12, 36);
+        const main = [];
+        let baseW = mainW * 1.3;
+        if (o.trunkHalf) {
+            // The branch grows out of the trunk: starts inside it, first vertical, then in its direction.
+            const S0 = [o.cx + clamp(sector.mid / spread, -1, 1) * o.trunkHalf * 0.7, o.cy + 84];
+            const C1 = [S0[0], S0[1] - 96];
+            const C2 = P(sector.mid * 0.72, forkR * 0.52);
+            const E = P(sector.mid, forkR + 4);
+            for (let i = 0; i <= 12; i++) {
+                const t = i / 12;
+                const u = 1 - t;
+                main.push([0, 1].map((k) => u * u * u * S0[k] + 3 * u * u * t * C1[k] + 3 * u * t * t * C2[k] + t * t * t * E[k]));
+            }
+            baseW = Math.max(baseW, ((2 * o.trunkHalf) / sectors.length) * 1.35);
+        } else {
+            for (let r = 0; r < forkR; r += 20) { main.push(P(sector.mid * (0.55 + (0.45 * r) / forkR), r)); }
+            main.push(P(sector.mid, forkR + 4));
+        }
+        sector.main = main;
+        out.limbs.push({ points: main, w0: baseW, w1: mainW });
+        out.wood.push(`<path d="${taper(main, baseW, mainW)}" fill="${o.bark}"/>`);
+        out.light.push(`<path d="${taper(main.map(([x, y]) => [x - mainW * 0.2, y - mainW * 0.22]), mainW * 0.36, mainW * 0.26)}" fill="${o.lit}"/>`);
+
+        const spineEnd = new Array(K).fill(0);
+        for (const node of sector.nodes) { spineEnd[node.k] = Math.max(spineEnd[node.k], node.r - 22); }
+        for (let k = 0; k < K; k++) {
+            if (spineEnd[k] === 0) { continue; }
+            const points = [];
+            for (let r = forkR; r < spineEnd[k]; r += 20) { points.push(P(spineAngle(k, r), r)); }
+            points.push(P(spineAngle(k, spineEnd[k]), spineEnd[k]));
+            if (points.length > 1) {
+                out.limbs.push({ points, w0: mainW * (K > 1 ? 0.78 : 1), w1: 5 });
+                out.wood.push(`<path d="${taper(points, mainW * (K > 1 ? 0.78 : 1), 5)}" fill="${o.bark}"/>`);
+                out.light.push(`<path d="${taper(points.map(([x, y]) => [x - mainW * 0.14, y - mainW * 0.16]), mainW * 0.24, 1.2)}" fill="${o.lit}"/>`);
+            }
+        }
+        for (const node of sector.nodes) {
+            const ra = Math.max(forkR, node.r - 38);
+            const A = P(spineAngle(node.k, ra), ra);
+            const C = P((spineAngle(node.k, node.r - 6) + node.a) / 2, node.r - 8);
+            const N = P(node.a, node.r);
+            const width = { root: 6, branch: 6, twig: 4, leaf: 2.6 }[lvl(node.f)];
+            out.stems.push({ A, C, N, width });
+            out.wood.push(`<path d="M${n1(A[0])} ${n1(A[1])}Q${n1(C[0])} ${n1(C[1])} ${n1(N[0])} ${n1(N[1])}" fill="none" stroke="${o.bark}" stroke-width="${width}" stroke-linecap="round"/>`);
+            out.nodes.push({ f: node.f, x: N[0], y: N[1], rot: (node.a * 180) / Math.PI, g: sector.g, s: sector.subs[node.k].name });
+        }
+        const named = K > 1;
+        sector.subs.forEach((sub) => {
+            sub.label = named && sub.maxR ? P(sub.mid, sub.maxR + 62) : null;
+            // On horizontal twigs the label sits above the gap so it hides no file names.
+            if (sub.label) { sub.label[1] -= 30 * Math.abs(Math.sin(sub.mid)); }
+        });
+        sector.label = P(sector.mid, sector.maxR + (named ? 128 : 64));
+        out.maxR = Math.max(out.maxR, sector.maxR);
+        out.sectors.push(sector);
+    }
+    return out;
+}
+
+/** Fir: slim trunk, cone of drooping branch tiers, widest at the bottom. Same return shape as fan(). */
+function fir(files, o) {
+    const out = { nodes: [], wood: [], light: [], limbs: [], stems: [], sectors: [], maxR: o.r0, extra: [] };
+    if (files.length === 0) { return out; }
+    // Few files spread over several short branches so the fir is not lopsided.
+    const PER = clamp(Math.ceil(files.length / 4), 1, 3);
+    const boughs = [];
+    for (const g of groupNames().filter((name) => files.some((f) => grp(f) === name))) {
+        const mine = files.filter((f) => grp(f) === g);
+        const sector = { g, th: 0, mid: 0, nodes: [], maxR: 0, subs: o.subs ? subsFor(mine, 4) : [{ name: '', files: mine }], label: [0, o.cy] };
+        for (const sub of sector.subs) {
+            sub.maxR = 0;
+            sub.label = null;
+            for (const f of sub.files) { subOf.set(f.i, sub.name); }
+            for (let i = 0; i < sub.files.length; i += PER) { boughs.push({ sector, sub, files: sub.files.slice(i, i + PER) }); }
+        }
+        out.sectors.push(sector);
+    }
+    // cone shape: fullest branches at the bottom, two per tier
+    boughs.sort((a, b) => b.files.length - a.files.length);
+    const GAP = 80;
+    const tiers = Math.max(5, Math.ceil(boughs.length / 2) + 1);
+    const apex = tiers + 0.9;
+    // The cone is wide enough for every branch on its tier, but never stubbier than a fir.
+    let base = tiers * GAP * 0.36;
+    boughs.forEach((bough, i) => { base = Math.max(base, (70 + bough.files.length * 88) / (1 - Math.floor(i / 2) / apex)); });
+    const width = (t) => base * (1 - t / apex);
+    const tierY = (t) => o.cy - 26 - t * GAP;
+    // branches droop outwards and lift slightly at the tip
+    const sag = (x, t) => tierY(t) + Math.pow(Math.abs(x) / width(t), 1.6) * (16 + width(t) * 0.11) - Math.pow(Math.abs(x) / width(t), 6) * 12;
+
+    // needles: one drooping skirt per tier, a narrower row above up to the next tier
+    for (let t = 0; t < tiers; t++) {
+        const w = width(t);
+        for (let x = -w; x <= w; x += 26) { out.extra.push([x, sag(x, t) - 6, 30 - 10 * (Math.abs(x) / w)]); }
+        const inner = (w + width(t + 1)) / 2 - 18;
+        for (let x = -inner; x <= inner; x += 30) { out.extra.push([x, tierY(t) - GAP * 0.5 + Math.pow(Math.abs(x) / inner, 1.6) * 14, 30]); }
+        for (const side of [-1, 1]) {
+            const points = [];
+            for (let k = 0; k <= 8; k++) { const x = side * (k / 8) * w * 0.94; points.push([x, sag(x, t) - 12]); }
+            out.limbs.push({ points, w0: 6 + w / 60, w1: 2 });
+        }
+    }
+    const top = tierY(tiers - 1) - GAP * 0.9;
+    for (let k = 0; k < 4; k++) { out.extra.push([0, top + 44 - k * 24, 20 - k * 4.5]); }
+
+    boughs.forEach((bough, i) => {
+        const side = i % 2 ? 1 : -1;
+        const t = Math.floor(i / 2);
+        bough.files.forEach((f, j) => {
+            const x = side * (62 + j * 88);
+            const N = [x, sag(x, t) + 4];
+            out.stems.push({ A: [x, N[1] - 16], C: [x, N[1] - 8], N, width: 2 });
+            out.nodes.push({ f, x: N[0], y: N[1], rot: side * 100, g: bough.sector.g, s: bough.sub.name });
+            bough.sector.nodes.push({ f });
+        });
+        const tip = [side * (width(t) + 24), sag(width(t), t)];
+        if (bough.sub.name && !bough.sub.label && bough.sector.subs.length > 1) {
+            bough.sub.label = [tip[0] + side * 70, tip[1] - 26];
+            bough.sub.maxR = 1;
+        }
+        if (bough.sector.label[0] === 0) { bough.sector.label = [tip[0] + side * 84, tip[1] + 4]; }
+    });
+    // leader: thin trunk through the whole cone up to the top
+    const leader = [];
+    for (let k = 0; k <= 10; k++) { leader.push([Math.sin(k * 0.9) * 2, o.cy + 84 + (top - 20 - o.cy - 84) * (k / 10)]); }
+    out.limbs.push({ points: leader, w0: o.trunkHalf * 2, w1: 3 });
+    out.maxR = Math.max(base + 60, o.cy - top + 70);
+    out.top = top - 50;
+    return out;
+}
+
+function badges(f, bx, by) {
+    return `<g class="bdg" data-x="${n1(bx)}" data-y="${n1(by)}">${badgeMarks(f, bx, by)}</g>`;
+}
+function badgeMarks(f, bx, by) {
+    let s = '';
+    if (isDone(f)) {
+        s += `<g class="badge" transform="translate(${n1(bx)} ${n1(by)})"><circle r="7.5" fill="#1f9d55" stroke="#fff" stroke-width="1.5"/><path d="M-3.5 0l2.5 2.6l4.6 -5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>`;
+    } else if (isStale(f)) {
+        s += `<g class="badge" transform="translate(${n1(bx)} ${n1(by)})"><circle r="7.5" fill="#f59e0b" stroke="#fff" stroke-width="1.5"/><text y="3.6" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">↻</text></g>`;
+    }
+    if (isFlag(f)) {
+        s += `<g transform="translate(${n1(-bx)} ${n1(by - 2)}) rotate(-25)">${(sprite('bugs', hash(f.path) % 50, 34) || { svg: bugSvg(BUGS[(hash(f.path) + seed()) % BUGS.length]) }).svg}</g>`;
+        const sev = worst(f);
+        if (sev) { s += `<g transform="translate(${n1(-bx - 9)} ${n1(by + 12)})"><circle r="6.5" fill="${SEVERITY[sev].color}" stroke="#fff" stroke-width="1.4"/><text y="3.2" text-anchor="middle" font-size="8.5" font-weight="700" fill="#fff">${findings(f).length}</text></g>`; }
+    }
+    return s;
+}
+
+function label(f, y, cls = '') {
+    return `<text class="lbl ${cls}" y="${n1(y)}">${labelLines(f).map((line, i) => `<tspan x="0" dy="${i ? 9.5 : 0}">${esc(line)}</tspan>`).join('')}</text>`;
+}
+
+function nodeClass(f) {
+    return `node lv-${lvl(f)}${isDone(f) ? ' done' : ''}${sel === f.i ? ' sel' : ''}${filter && filter !== lvl(f) ? ' dim' : ''}${justDone === f.i ? ' justdone' : ''}`;
+}
+
+function treeNode(node, T) {
+    const f = node.f;
+    const level = lvl(f);
+    const L = LEVELS[level];
+    const size = Math.log10(f.added + f.deleted + 1) / 3.4;
+    const r = L.r * (0.86 + 0.3 * Math.min(1, size));
+    let body;
+    if (isTech()) {
+        // technical view: flat markers; size by level, tests as an open ring
+        const rt = level === 'leaf' ? r * 0.72 : r;
+        body = level === 'trunk' || level === 'root'
+            ? `<rect x="${n1(-rt)}" y="${n1(-rt)}" width="${n1(2 * rt)}" height="${n1(2 * rt)}" rx="3" fill="${f.test ? '#fff' : L.fill}" stroke="${L.line}" stroke-width="${level === 'root' ? 3 : 2}"/>`
+            : `<circle r="${n1(rt)}" fill="${f.test ? '#fff' : L.fill}" stroke="${L.line}" stroke-width="1.8"${f.test ? ' stroke-dasharray="4 2.5"' : ''}/>`;
+        const ext0 = (f.name.match(/\.([a-z0-9]+)$/i) || [, ''])[1].slice(0, 4);
+        pos.set(f.i, { x: node.x, y: node.y, r });
+        return `<g class="${nodeClass(f)}" data-i="${f.i}" data-s="${esc(grp(f) + SEP + (node.s || ''))}" transform="translate(${n1(node.x)} ${n1(node.y)})"><circle class="halo" r="${n1(r + 6)}"/><g class="body">${body}<text class="ext" y="2.6">${esc(ext0)}</text></g>${badges(f, r * .8, -r * .8)}${label(f, r + 12)}</g>`;
+    }
+    if (f.test) {
+        body = fruitSvg(T.fruit, r * 0.92, T.fruitFill, T.fruitLine);
+    } else if (level === 'leaf') {
+        body = `<g transform="rotate(${n1(node.rot || 0)})"><path d="${leafPath(T.leafShape, r)}" fill="${T.leaf}" stroke="${T.leafLine}" stroke-width="1.5"/><path d="M0 ${n1(-r)}V${n1(r * .9)}" stroke="${T.leafLine}" stroke-width=".8" opacity=".5"/></g>`;
+    } else if (level === 'trunk') {
+        body = `<rect x="${-r}" y="${-r}" width="${2 * r}" height="${2 * r}" rx="${r * .42}" fill="${L.fill}" stroke="${L.line}" stroke-width="2.4"/><rect x="${-r * .55}" y="${-r * .55}" width="${r * 1.1}" height="${r * 1.1}" rx="${r * .25}" fill="none" stroke="${L.line}" stroke-width=".8" opacity=".35"/>`;
+    } else if (level === 'root') {
+        body = `<ellipse rx="${r * 1.12}" ry="${r * .94}" fill="${L.fill}" stroke="${L.line}" stroke-width="2.6"/><ellipse rx="${r * .7}" ry="${r * .55}" fill="none" stroke="${L.line}" stroke-width=".8" opacity=".3"/>`;
+    } else {
+        body = `<circle r="${n1(r)}" fill="${L.fill}" stroke="${L.line}" stroke-width="2"/>`;
+    }
+    const ext = (f.name.match(/\.([a-z0-9]+)$/i) || [, ''])[1].slice(0, 4);
+    pos.set(f.i, { x: node.x, y: node.y, r });
+    return `<g class="${nodeClass(f)}" data-i="${f.i}" data-s="${esc(grp(f) + SEP + (node.s || ''))}" transform="translate(${n1(node.x)} ${n1(node.y)})"><circle class="halo" r="${n1(r + 7)}"/><ellipse cx="${n1(r * .18)}" cy="${n1(r * .34)}" rx="${n1(r * 1.05)}" ry="${n1(r * .95)}" fill="#1a1030" opacity=".28"/><g class="body">${body}${level === 'leaf' && !f.test ? '' : `<circle r="${n1(r * (level === 'trunk' ? 1.12 : 1))}" fill="url(#shine)" pointer-events="none"/>`}<text class="ext" y="2.6">${esc(ext)}</text></g>${badges(f, r * .8, -r * .8)}${label(f, r + 12, level === 'root' ? 'soil' : '')}</g>`;
+}
+
+function subLabels(sector) {
+    let s = '';
+    for (const sub of sector.subs) {
+        if (!sub.label) { continue; }
+        const name = sub.name.length > 22 ? '…' + sub.name.slice(-21) : sub.name;
+        const done = sub.files.filter(isDone).length;
+        const text = `${name} · ${done}/${sub.files.length}`;
+        const width = text.length * 6.3 + 22;
+        s += `<g class="slabel${done === sub.files.length ? ' full' : ''}" data-g="${esc(sector.g + SEP + sub.name)}" transform="translate(${n1(sub.label[0])} ${n1(sub.label[1])})"><title>${esc(sub.name)}</title><rect x="${n1(-width / 2)}" y="-11" width="${n1(width)}" height="22" rx="11"/><text y="4">${esc(text)}</text></g>`;
+    }
+    return s;
+}
+
+function groupLabel(sector, files) {
+    const mine = files.filter((f) => grp(f) === sector.g);
+    const done = mine.filter(isDone).length;
+    const width = Math.max(120, sector.g.length * 10 + 40);
+    const [x, y] = sector.label;
+    return subLabels(sector) + `<g class="glabel${done === mine.length ? ' full' : ''}" data-g="${esc(sector.g + SEP)}" transform="translate(${n1(x)} ${n1(y)})"><rect x="${-width / 2}" y="-24" width="${width}" height="48" rx="24"/><text y="-2">${esc(sector.g)}</text><text class="cnt" y="15">${done} / ${mine.length} geprüft</text></g>`;
+}
+
+function build() {
+    pos.clear();
+    groupBox.clear();
+    subOf.clear();
+    restructure();
+    const tech = isTech();
+    const everyBackground = DATA.backgrounds || [];
+    const nightly = (b) => b.name.startsWith('nacht');
+    // Day uses the bright images, night the night images; if none of a kind exist, use all.
+    const pool = everyBackground.filter((b) => nightly(b) === (theme === 'night'));
+    const backgrounds = pool.length ? pool : everyBackground;
+    const painted = backgrounds.length > 0;
+    const background = painted ? backgrounds[hash('bg' + seed()) % backgrounds.length] : null;
+    $('#stage').classList.toggle('painted', painted);
+    if (painted) { $('#stage .bgimg').style.backgroundImage = `url(${background.src})`; }
+    // match tree and ground to the background lighting
+    const mood = painted ? ({ nacht: ['#0b1f5a', 0.36], abend: ['#7a2a5a', 0.16], morgen: ['#a0608c', 0.08] }[theme === 'night' ? 'nacht' : background.name.replace(/[^a-z].*$/, '')] || null) : null;
+    const tint = (color) => (mood ? mix(color, mood[0], mood[1]) : color);
+    const crownCount = F.filter((f) => ['branch', 'twig', 'leaf'].includes(lvl(f))).length;
+    const conifer = S.shape === 'fir' || (S.shape !== 'leaf' && crownCount <= FIR_MAX);
+    const sprout = conifer ? fir : fan;
+    const base = conifer ? FIR : TREES[seed() % TREES.length];
+    const T = { ...base, bark: tint(base.bark), barkDark: tint(base.barkDark), foliage: tint(base.foliage), sceneName: background ? background.name : '' };
+    const all = ordered();
+    const treeFiles = all.filter(onTree);
+    const groupDone = (g) => treeFiles.filter((f) => grp(f) === g).every(isDone);
+    const p = treeFiles.length ? treeFiles.filter(isDone).length / treeFiles.length : 0;
+
+    const trunkFiles = all.filter((f) => lvl(f) === 'trunk');
+    const cols = conifer ? 1 : trunkFiles.length > 14 ? 3 : trunkFiles.length > 5 ? 2 : 1;
+    const rows = Math.ceil(trunkFiles.length / cols);
+    // The fir has a thin straight trunk; trunk files sit along it in a row.
+    const trunkW = conifer ? 30 : cols * 70 + 44;
+    const crownOpts = { cx: 0, cy: 0, s: -1, r0: 200, bands: ['branch', 'twig', 'leaf'], spreadMin: 0.6, spreadPer: 0.012, spreadMax: 1.86, subs: true, trunkHalf: trunkW / 2, bark: T.bark, lit: mix(T.bark, '#ffd9a0', 0.38) };
+    const crownFiles = all.filter((f) => ['branch', 'twig', 'leaf'].includes(lvl(f)));
+    const dry = sprout(crownFiles, crownOpts);
+    const H = conifer ? Math.max(120, 70 + rows * 66) : Math.max(300, 90 + rows * 66 + 70, 0.2 * dry.maxR + 200);
+    const crown = sprout(crownFiles, { ...crownOpts, cy: -H });
+    const rootFiles = all.filter((f) => lvl(f) === 'root');
+    const rootBark = tint('#a67c5b');
+    const roots = fan(rootFiles, { cx: 0, cy: 16, s: 1, r0: 210, bands: ['root'], spreadMin: 0.7, spreadPer: 0.05, spreadMax: 1.45, bark: rootBark, lit: mix(rootBark, '#ffe6c0', 0.35) });
+    const crownR = crown.maxR;
+
+    const svg = [];
+    const back = [];
+    // distance: sun with glow and rays, cloud towers, hazy mountain ranges, meadows
+    gradientId = 0;
+    const rand = mulberry(seed());
+    const warm = mix('#ffb07a', '#fff6c8', p);
+    svg.push(`<defs>
+        <radialGradient id="glow"><stop offset="0" stop-color="#fffef4"/><stop offset=".1" stop-color="${warm}" stop-opacity=".95"/><stop offset=".35" stop-color="${warm}" stop-opacity=".34"/><stop offset="1" stop-color="${warm}" stop-opacity="0"/></radialGradient>
+        <linearGradient id="ray" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff8d6" stop-opacity=".5"/><stop offset="1" stop-color="#fff8d6" stop-opacity="0"/></linearGradient>
+        <linearGradient id="trunkShade" x1="0" x2="1"><stop offset="0" stop-color="#ffe2a8" stop-opacity=".42"/><stop offset=".38" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#1a1030" stop-opacity=".42"/></linearGradient>
+        <linearGradient id="haze" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity=".62"/></linearGradient>
+        <radialGradient id="lamp"><stop offset="0" stop-color="#ffe9a0" stop-opacity=".9"/><stop offset=".4" stop-color="#ffd36a" stop-opacity=".3"/><stop offset="1" stop-color="#ffd36a" stop-opacity="0"/></radialGradient>
+        <radialGradient id="shine" cx=".32" cy=".26" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".75"/><stop offset=".45" stop-color="#fff" stop-opacity=".12"/><stop offset="1" stop-color="#000" stop-opacity=".14"/></radialGradient>
+    </defs>`);
+    if (!painted && !tech) {
+        const sunX = -crownR - 320 + p * (crownR + 320) * 1.5;
+        const sunY = -H - 40 - (crownR + 200) * Math.sin((0.08 + 0.92 * p) * Math.PI / 2);
+        let rays = '';
+        for (let i = 0; i < 7; i++) {
+            const angle = -62 + i * 21 + rand() * 8;
+            const width = 60 + rand() * 120;
+            rays += `<path d="M0 0L${-width} 2400L${width} 2400Z" fill="url(#ray)" transform="rotate(${n1(angle)})"/>`;
+        }
+        back.push(`<g transform="translate(${n1(sunX)} ${n1(sunY)})" pointer-events="none"><g opacity=".5">${rays}</g><circle r="760" fill="url(#glow)"/><circle r="60" fill="#fffef4"/></g>`);
+        let wisps = '';
+        for (let i = 0; i < 16; i++) {
+            const x = (rand() - 0.5) * 9000;
+            const y = -H - crownR * 0.3 - rand() * (crownR + 900);
+            wisps += `<ellipse cx="${n1(x)}" cy="${n1(y)}" rx="${n1(260 + rand() * 520)}" ry="${n1(10 + rand() * 18)}" fill="#fff" opacity="${n1(0.25 + rand() * 0.4)}"/>`;
+        }
+        const span = crownR + 900;
+        back.push(`<g pointer-events="none">${wisps}${cumulus(rand, -span * 1.3, -300, 1900, 1500)}${cumulus(rand, span * 1.35, -280, 2100, 1800)}${cumulus(rand, -span * 0.15, -260, 1500, 640)}${cumulus(rand, span * 2.8, -300, 1700, 1100)}${cumulus(rand, -span * 2.9, -300, 1800, 1300)}</g>`);
+        let sprinkles = '';
+        for (let i = 0; i < 260; i++) {
+            sprinkles += `<circle cx="${n1((rand() - 0.5) * 6400)}" cy="${n1(-3 - rand() * 28)}" r="${n1(1.6 + rand() * 2.2)}" fill="${['#ffffff', '#fff3a0', '#ffc2d9', '#ffffff'][i % 4]}" opacity=".9"/>`;
+        }
+        back.push(`<g pointer-events="none">${ridge(rand, -360, 640, 320, '#8ea9ee', '#c6d6fa', true, '#dfe9ff')}${ridge(rand, -270, 400, 250, '#5f7fd8', '#a5bdf2', true, '#b9ccff')}
+            <rect x="-30000" y="-640" width="60000" height="700" fill="url(#haze)"/>
+            ${ridge(rand, -190, 210, 420, '#2f8f7a', '#7fcfa8', false, '#8fe0b8')}${ridge(rand, -100, 140, 520, '#3fae4a', '#8fdc6a', false, '#c9f08a')}${ridge(rand, -34, 70, 640, '#58c444', '#a4e45e', false, '#e2f79a')}${sprinkles}
+    </g>`);
+    }
+    back.push(`<ellipse cx="${n1(crownR * 0.12)}" cy="6" rx="${n1(crownR * 0.85)}" ry="34" fill="#0c3a1c" opacity=".34" pointer-events="none"/>`);
+
+    // clouds (generated files)
+    const offNodes = [];
+    // Generated files: at most two drift as clouds beside the crown, the rest lie buried in the soil.
+    const generated = tech ? [] : all.filter((f) => lvl(f) === 'cloud');
+    const skyCount = (SPR.buried || []).length ? Math.min(2, generated.length) : generated.length;
+    const clouds = generated.slice(0, skyCount);
+    const finds = generated.slice(skyCount);
+    clouds.forEach((f, i) => {
+        const perRow = 5;
+        const row = Math.floor(i / perRow);
+        const inRow = Math.min(perRow, clouds.length - row * perRow);
+        const loose = clouds.length <= 2;
+        const x = loose ? (i ? 1 : -1) * (crownR * 0.8 + 240 + (hash(f.path) % 140)) : ((i % perRow) - (inRow - 1) / 2) * 250 + (row % 2 ? 60 : 0);
+        const y = loose ? -H - crownR * (i ? 0.75 : 0.5) - (hash(f.path) % 90) : -H - crownR - 170 - row * 190 - (hash(f.path) % 30);
+        pos.set(f.i, { x, y, r: 70 });
+        const sky = sprite('sky', i, 150);
+        if (sky) {
+            offNodes.push(`<g class="${nodeClass(f)}" data-i="${f.i}" transform="translate(${n1(x)} ${n1(y)})"><g class="drift" style="animation-delay:-${hash(f.path) % 20}s"><circle class="halo" r="84"/><g class="body">${sky.svg}</g>${badges(f, 56, -56)}${label(f, 92)}</g></g>`);
+            return;
+        }
+        offNodes.push(`<g class="${nodeClass(f)}" data-i="${f.i}" transform="translate(${n1(x)} ${n1(y)})"><g class="drift" style="animation-delay:-${hash(f.path) % 20}s"><ellipse class="halo" rx="96" ry="50"/><g class="body"><ellipse cx="4" cy="14" rx="84" ry="26" fill="#9fb3c8" opacity=".25"/><g fill="#b9c8ef" transform="translate(5 7)"><circle cx="-44" cy="6" r="26"/><circle cx="-10" cy="-12" r="34"/><circle cx="34" cy="0" r="30"/><circle cx="62" cy="12" r="20"/></g><g fill="#fff"><circle cx="-44" cy="6" r="25"/><circle cx="-10" cy="-12" r="33"/><circle cx="34" cy="0" r="29"/><rect x="-50" y="2" width="118" height="29" rx="14"/></g></g>${badges(f, 62, -30)}${label(f, 6)}</g></g>`);
+    });
+
+    // foliage
+    const foliage = [];
+    const blossoms = [];
+    for (const node of crown.nodes) {
+        if (lvl(node.f) === 'branch') { continue; }
+        const h = hash(node.f.path);
+        foliage.push([node.x + (h % 17) - 8, node.y + ((h >>> 4) % 17) - 8, 48 + (h % 16)]);
+        if (groupDone(node.g)) {
+            const bx = node.x + ((h >>> 3) % 50) - 25;
+            const by = node.y - 26 - ((h >>> 6) % 14);
+            let petals = '';
+            for (let i = 0; i < 5; i++) { petals += `<circle cy="-4.2" r="3.4" transform="rotate(${i * 72})" fill="${T.blossom}" stroke="#00000018"/>`; }
+            blossoms.push(`<g transform="translate(${n1(bx)} ${n1(by)})" pointer-events="none">${petals}<circle r="2.2" fill="#ffca28"/></g>`);
+        }
+    }
+    const clumps = [];
+    for (const [x, y, r] of foliage) {
+        const h = hash(x.toFixed(0) + ':' + y.toFixed(0));
+        clumps.push([x, y, r]);
+        for (let i = 0; i < 3; i++) {
+            const angle = ((h >>> (i * 5)) % 360) * Math.PI / 180;
+            clumps.push([x + Math.cos(angle) * r * 0.62, y + Math.sin(angle) * r * 0.5, r * (0.5 + ((h >>> (i * 3)) % 30) / 100)]);
+        }
+    }
+    for (const extra of crown.extra || []) { clumps.push(extra); }
+    const wt = trunkW / 2;
+    const wb = wt + (conifer ? 8 : 36);
+    let falling = '';
+    for (let i = 0; i < 7; i++) {
+        const h = hash('fall' + i + seed());
+        falling += `<g transform="translate(${n1((h % 1000) / 1000 * crownR * 1.4 - crownR * 0.6)} ${n1(-H - crownR * 0.2 + (h % 200))})" pointer-events="none"><g class="fall" style="--drop:${n1(H + crownR * 0.2)}px;animation-delay:-${h % 14}s;animation-duration:${11 + (h % 8)}s"><path d="${leafPath(T.leafShape, 7)}" fill="${i % 2 ? T.leaf : T.blossom}" stroke="${T.leafLine}" stroke-width=".8"/></g></g>`;
+    }
+    // side distance beyond which no roots lie at this depth
+    const besideRoots = (depth, margin) => Math.sqrt(Math.max(0, Math.pow(roots.maxR + margin, 2) - depth * depth));
+    let rootHairs = '';
+    for (const node of roots.nodes) {
+        const h = hash('hair' + node.f.path);
+        for (let i = 0; i < 3; i++) {
+            const angle = ((h >>> (i * 6)) % 140 + 20) * Math.PI / 180;
+            const len = 26 + ((h >>> (i * 4)) % 34);
+            rootHairs += `M${n1(node.x)} ${n1(node.y)}q${n1(Math.cos(angle) * len * 0.5 + 6)} ${n1(Math.sin(angle) * len * 0.5)} ${n1(Math.cos(angle) * len)} ${n1(Math.sin(angle) * len)}`;
+        }
+    }
+    const nodes = [];
+    for (const node of crown.nodes) { nodes.push(treeNode(node, T)); }
+    if (tech) {
+        // lines instead of wood: trunk, branches, twigs and roots as thin connectors, ground line below
+        const line = (pts) => 'M' + pts.map(([x, y]) => `${n1(x)} ${n1(y)}`).join('L');
+        let thick = '';
+        let thin = '';
+        for (const limb of [...crown.limbs, ...roots.limbs]) { thick += line(limb.points); }
+        for (const stem of [...crown.stems, ...roots.stems]) { thin += `M${n1(stem.A[0])} ${n1(stem.A[1])}Q${n1(stem.C[0])} ${n1(stem.C[1])} ${n1(stem.N[0])} ${n1(stem.N[1])}`; }
+        svg.push(`<path class="tline" d="M-30000 0H30000" stroke-dasharray="2 6" stroke-width="1.5"/><path class="tline" d="M0 16V${n1(-H + 84)}" stroke-width="3"/><path class="tline" d="${thick}" stroke-width="2.2"/><path class="tline" d="${thin}" stroke-width="1.1"/>`);
+        svg.push(nodes.join(''));
+    } else {
+        svg.push(nodes.join(''), blossoms.join(''));
+        svg.push(falling);
+    }
+    trunkFiles.forEach((f, i) => {
+        const row = Math.floor(i / cols);
+        const inRow = Math.min(cols, trunkFiles.length - row * cols);
+        svg.push(treeNode({ f, x: ((i % cols) - (inRow - 1) / 2) * 70, y: -76 - row * 66 }, T));
+    });
+
+    // soil and roots
+    const soilDepth = Math.max(700, roots.maxR + 420);
+    back.push(`<defs><linearGradient id="soil" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${tint('#7d5238')}"/><stop offset=".5" stop-color="${tint('#55362a')}"/><stop offset="1" stop-color="${tint('#33211f')}"/></linearGradient></defs>
+        <rect x="-30000" y="6" width="60000" height="${soilDepth}" fill="url(#soil)"/><rect x="-30000" y="${soilDepth}" width="60000" height="30000" fill="${tint('#33211f')}"/>`);
+    if (!tech) { svg.push(`<path d="M-30000 18V-4H30000V18Z" fill="${tint('#62c444')}"/><path d="M-30000 24V8H30000V24Z" fill="${tint('#2f8a2c')}"/>`); }
+    let blades = '';
+    for (let x = -2600; x < 2600; x += 9 + rand() * 16) {
+        const hgt = 8 + rand() * 16;
+        blades += `M${n1(x)} 0q${n1(rand() * 6 - 3)} ${n1(-hgt * .6)} ${n1(rand() * 10 - 5)} ${n1(-hgt)}`;
+    }
+    if (!tech) { svg.push(`<path d="${blades}" fill="none" stroke="${tint('#3f9f34')}" stroke-width="2.4" stroke-linecap="round"/>`); }
+    for (const node of roots.nodes) { svg.push(treeNode(node, T)); }
+
+    // flowers (docs), birds (unrelated), butterflies (decoration)
+    const flowers = tech ? [] : all.filter((f) => lvl(f) === 'flower');
+    flowers.forEach((f, i) => {
+        const side = i % 2 ? 1 : -1;
+        const j = Math.floor(i / 2);
+        const x = side * (wb + 150 + j * 118);
+        const bloom = sprite('flowers', i, 92);
+        if (bloom) {
+            pos.set(f.i, { x, y: -44, r: 46 });
+            offNodes.push(`<g class="${nodeClass(f)}" data-i="${f.i}" transform="translate(${n1(x)} -42)"><circle class="halo" r="50"/><g class="body">${bloom.svg}</g>${badges(f, 36, -36)}${label(f, 72, 'soil')}</g>`);
+            return;
+        }
+        const height = 46 + (hash(f.path) % 34);
+        const fl = FLOWERS[(hash(f.path) + seed()) % FLOWERS.length];
+        pos.set(f.i, { x, y: -height / 2, r: 30 });
+        offNodes.push(`<g class="${nodeClass(f)}" data-i="${f.i}" transform="translate(${n1(x)} 2)"><circle class="halo" cy="${-height}" r="22"/><rect x="-18" y="${-height - 20}" width="36" height="${height + 22}" fill="transparent"/><g class="body">${flowerSvg(fl, height)}</g><g transform="translate(0 ${-height})">${badges(f, 15, -14)}</g>${label(f, 28, 'soil')}</g>`);
+    });
+    const birds = tech ? [] : all.filter((f) => lvl(f) === 'bird');
+    const slots = { ground: { '-1': 0, 1: 0 }, soil: { '-1': 0, 1: 0 } };
+    birds.forEach((f, i) => {
+        const side = i % 2 ? 1 : -1;
+        const j = Math.floor(i / 2);
+        const animal = sprite('animals', i, 108, side < 0);
+        if (animal) {
+            // Nothing flies in the sky: animals stand on the meadow, hover just above it or dig in the soil.
+            const where = animal.where || 'ground';
+            const slot = slots[where === 'soil' ? 'soil' : 'ground'][side]++;
+            const ay = where === 'soil' ? 120 + (hash(f.path) % 130) : where === 'low' ? -96 : -48;
+            const ax = where === 'soil' ? side * (besideRoots(ay, 110) + 110 + slot * 180) : side * (wb + 150 + Math.ceil(flowers.length / 2) * 118 + 70 + slot * 150);
+            pos.set(f.i, { x: ax, y: ay, r: 54 });
+            offNodes.push(`<g class="${nodeClass(f)}" data-i="${f.i}" transform="translate(${n1(ax)} ${n1(ay)})"><g class="${where === 'low' ? 'bob' : ''}" style="animation-delay:-${hash(f.path) % 3}s"><circle class="halo" r="58"/><g class="body">${animal.svg}</g>${badges(f, 40, -40)}${label(f, where === 'low' ? 122 : 74, 'soil')}</g></g>`);
+            return;
+        }
+        const x = side * (crownR + 190 + (j % 3) * 130);
+        const y = -H + 40 - Math.floor(j / 3) * 120 - (j % 3) * 46 - crownR * 0.25;
+        const b = BIRDS[(hash(f.path) + seed()) % BIRDS.length];
+        pos.set(f.i, { x, y, r: 26 });
+        offNodes.push(`<g class="${nodeClass(f)}" data-i="${f.i}" transform="translate(${n1(x)} ${n1(y)})"><g class="bob" style="animation-delay:-${hash(f.path) % 3}s"><circle class="halo" r="32"/><g class="body">${birdSvg(b, side > 0)}</g>${badges(f, 22, -22)}${label(f, 32)}</g></g>`);
+    });
+    finds.forEach((f, i) => {
+        const side = i % 2 ? 1 : -1;
+        const slot = Math.floor(i / 2);
+        const h = hash(f.path);
+        const depth = 300 + (slot % 2) * 130 + (h % 50);
+        const x = side * (besideRoots(depth, 110) + 120 + slot * 150 + ((h >>> 7) % 40));
+        const item = sprite('buried', (seed() % 1000) + i, 76);
+        pos.set(f.i, { x, y: depth, r: 44 });
+        offNodes.push(`<g class="${nodeClass(f)}" data-i="${f.i}" transform="translate(${n1(x)} ${n1(depth)})"><circle class="halo" r="48"/><g class="body" transform="rotate(${(h % 30) - 15})">${item.svg}</g>${badges(f, 34, -34)}${label(f, 58, 'soil')}</g>`);
+    });
+    if (tech) {
+        // what is not on the tree is shown as a grid beside the roots
+        const off = all.filter((f) => !onTree(f));
+        const x0 = roots.maxR + 320;
+        const perRow = Math.max(3, Math.ceil(Math.sqrt(off.length * 1.6)));
+        if (off.length) { svg.push(`<text class="thead" x="${n1(x0 - 20)}" y="62">NICHT AM BAUM</text>`); }
+        off.forEach((f, i) => {
+            const L = LEVELS[lvl(f)];
+            const x = x0 + (i % perRow) * 96;
+            const y = 108 + Math.floor(i / perRow) * 74;
+            pos.set(f.i, { x, y, r: 16 });
+            offNodes.push(`<g class="${nodeClass(f)}" data-i="${f.i}" transform="translate(${n1(x)} ${n1(y)})"><circle class="halo" r="20"/><g class="body"><path d="M0 -14L14 0L0 14L-14 0Z" fill="${L.fill}" stroke="${L.line}" stroke-width="1.8"/></g>${badges(f, 13, -13)}${label(f, 26)}</g>`);
+        });
+    }
+    svg.push(offNodes.join(''));
+
+    // De-overlap labels: twigs first, then branches; overlapping ones move outwards.
+    // Nodes with their file names are obstacles: a label moves sideways first, then outwards.
+    const placed = crown.nodes.map((node) => ({ x: node.x, y: node.y + 14, w: 78, h: 60 }));
+    const settle = (at, w, h) => {
+        const len = Math.hypot(at[0], at[1] + H) || 1;
+        const dx = at[0] / len;
+        const dy = (at[1] + H) / len;
+        const free = (x, y) => !placed.some((q) => Math.abs(q.x - x) < (q.w + w) / 2 + 4 && Math.abs(q.y - y) < (q.h + h) / 2 + 3);
+        let best = null;
+        for (let out = 0; out <= 16 && !best; out++) {
+            for (const side of [0, 26, -26, 52, -52]) {
+                const x = at[0] + dx * out * 12 - dy * side;
+                const y = at[1] + dy * out * 12 + dx * side;
+                if (free(x, y)) { best = [x, y]; break; }
+            }
+        }
+        if (best) { at[0] = best[0]; at[1] = best[1]; }
+        placed.push({ x: at[0], y: at[1], w, h });
+    };
+    for (const sector of crown.sectors) {
+        for (const sub of sector.subs) { if (sub.label) { settle(sub.label, (Math.min(22, sub.name.length) + 6) * 6.3 + 22, 22); } }
+    }
+    for (const sector of crown.sectors) { settle(sector.label, Math.max(120, sector.g.length * 10 + 40), 48); }
+    for (const sector of crown.sectors) { svg.push(groupLabel(sector, treeFiles)); }
+    // roots carry the label of their topic: the same groups as in the crown
+    for (const sector of roots.sectors) {
+        const done = sector.nodes.filter((n) => isDone(n.f)).length;
+        const text = `${sector.g} · ${done}/${sector.nodes.length}`;
+        const width = text.length * 6.3 + 22;
+        svg.push(`<g class="slabel rlabel${done === sector.nodes.length ? ' full' : ''}" data-g="${esc(sector.g + SEP)}" transform="translate(${n1(sector.label[0])} ${n1(sector.label[1] + 16)})"><rect x="${n1(-width / 2)}" y="-11" width="${n1(width)}" height="22" rx="11"/><text y="4">${esc(text)}</text></g>`);
+    }
+
+    // bounds for "show all" and per group
+    const b = { x0: -wb - 80, x1: wb + 80, y0: -H - 120, y1: 110 };
+    const grow = (box, x, y, m) => { box.x0 = Math.min(box.x0, x - m); box.x1 = Math.max(box.x1, x + m); box.y0 = Math.min(box.y0, y - m); box.y1 = Math.max(box.y1, y + m); };
+    for (const [i, q] of pos) {
+        grow(b, q.x, q.y, 90);
+        const f = F[i];
+        if (onTree(f)) {
+            for (const key of [grp(f) + SEP, grp(f) + SEP + (subOf.get(f.i) || '')]) {
+                if (!groupBox.has(key)) { groupBox.set(key, { x0: q.x, x1: q.x, y0: q.y, y1: q.y }); }
+                grow(groupBox.get(key), q.x, q.y, 70);
+            }
+        }
+    }
+    for (const sector of [...crown.sectors, ...roots.sectors]) { grow(b, sector.label[0], sector.label[1], 90); }
+    if (crown.top !== undefined) { grow(b, 0, crown.top, 30); }
+    bounds = b;
+
+    $('#world').innerHTML = svg.join('');
+    // A pinned label that no longer exists must not dim anything.
+    if (pinKey && !groupBox.has(pinKey)) { pinKey = ''; showHighlight(''); }
+    $('#worldBack').innerHTML = back.join('');
+    paintJob = {
+        key: [seed(), theme, S.by || '', S.shape || '', T.name, T.sceneName, H, crown.nodes.map((n) => n.f.i + lvl(n.f)[0]).join(''), roots.nodes.map((n) => n.f.i).join('.'), trunkFiles.length].join('|'),
+        slim: conifer, T, H, crownR, wt, wb, clumps, limbs: crown.limbs, stems: crown.stems, rootLimbs: roots.limbs, rootStems: roots.stems, rootNodes: roots.nodes.map((n) => [n.x, n.y]), rootR: roots.maxR, rootBark, night: Boolean(mood && (theme === 'night' || T.sceneName.startsWith('nacht'))),
+    };
+    $('#stage').style.setProperty('--p', p.toFixed(3));
+    return T;
+}
+
+/* ------------------------------------------------------------------ Painted tree
+   Crown, branches and trunk are painted onto a canvas once per layout (soft masses,
+   light from top left, dabs as leaves). Nodes and labels stay as crisp SVG on top. */
+function paintTree(job) {
+    const { T, H, crownR, wt, wb, clumps, limbs, stems } = job;
+    const halfWidth = Math.max(crownR + 190, job.rootR + 760);
+    const x0 = -halfWidth;
+    const x1 = halfWidth;
+    const y0 = -H - crownR - 190;
+    const y1 = Math.max(600, job.rootR + 360);
+    const q = Math.min(1.4, Math.sqrt(8.5e6 / ((x1 - x0) * (y1 - y0))));
+    Object.assign(paintBox, { x0, y0, q });
+    const canvas = $('#paint');
+    canvas.width = Math.ceil((x1 - x0) * q);
+    canvas.height = Math.ceil((y1 - y0) * q);
+    let c = canvas.getContext('2d');
+    c.setTransform(q, 0, 0, q, -x0 * q, -y0 * q);
+    const rnd = mulberry(seed() + 7);
+    const rgba = (hex, alpha) => `rgba(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',')},${alpha})`;
+    const blur = (px) => { c.filter = px ? `blur(${px * q}px)` : 'none'; };
+    const deep = mix(T.foliage, '#082634', 0.68);
+    const shade = mix(T.foliage, '#12493c', 0.38);
+    const lit = mix(T.foliage, '#f8ffb0', 0.45);
+    const glint = mix(T.foliage, '#fffff2', 0.78);
+    const barkLit = mix(T.bark, '#ffdca6', 0.42);
+    const barkDeep = mix(T.barkDark, '#0a0618', 0.35);
+    const sorted = [...clumps].sort((a, b) => b[1] - a[1]);
+    const mass = (list, dx, dy, k, color, soft) => {
+        blur(soft); c.fillStyle = color; c.beginPath();
+        for (const [x, y, r] of list) { c.moveTo(x + dx + r * k, y + dy); c.arc(x + dx, y + dy, r * k, 0, 7); }
+        c.fill(); blur(0);
+    };
+    const leafUnit = new Path2D(leafPath(T.leafShape, 10));
+    /** Single leaves around the cluster centre, tip outwards. sunnyOnly paints only the lit side. */
+    const leaves = (list, count, spread, tones, size, sunnyOnly) => {
+        for (const [x, y, r] of list) {
+            for (let i = 0; i < count; i++) {
+                const angle = rnd() * Math.PI * 2;
+                const dist = r * spread * Math.sqrt(rnd());
+                const dx = Math.cos(angle) * dist;
+                const dy = Math.sin(angle) * dist * 0.95;
+                const tone = tones[Math.floor(rnd() * tones.length)];
+                const scale = (size + rnd() * size * 0.7) / 10;
+                const turn = angle + Math.PI / 2 + (rnd() - 0.5) * 1.4;
+                if (sunnyOnly && -dy / r - (dx / r) * 0.6 < 0.08) { continue; }
+                c.save(); c.translate(x + dx, y + dy); c.rotate(turn); c.scale(scale, scale);
+                c.fillStyle = tone; c.fill(leafUnit);
+                if (i % 3 === 0) { c.strokeStyle = rgba(deep, 0.3); c.lineWidth = 1; c.beginPath(); c.moveTo(0, -11); c.lineTo(0, 10); c.stroke(); }
+                c.restore();
+            }
+        }
+    };
+
+    // 1. crown: soft shadow mass for depth, leaves on top in three layers from shadow to light
+    mass(clumps, 12, 22, 0.96, deep, 7);
+    mass(clumps, 3, 6, 0.8, shade, 3);
+    leaves(sorted, 16, 1.16, [deep, deep, shade], 8.5, false);
+    leaves(sorted, 20, 1.08, [shade, T.foliage, T.foliage, mix(T.foliage, lit, 0.4)], 8.5, false);
+    leaves(sorted, 13, 1.02, [lit, lit, T.foliage, mix(T.foliage, lit, 0.5), glint], 8, true);
+
+    // 2. branches: base tone, shadow bottom right, light top left
+    const limbPass = (list, dx, dy, scale, color, soft, alpha) => {
+        blur(soft); c.fillStyle = color; c.globalAlpha = alpha;
+        // all branches of a layer in one path: one blurred fill instead of many
+        const all = new Path2D();
+        for (const { points, w0, w1 } of list) {
+            all.addPath(new Path2D(taper(points.map(([x, y]) => [x + dx * w0, y + dy * w0]), w0 * scale, Math.max(1, w1 * scale))));
+        }
+        c.fill(all, 'nonzero');
+        c.globalAlpha = 1; blur(0);
+    };
+    // fork: wood behind the branch bases so no sky shows between them
+    c.fillStyle = T.barkDark; c.beginPath(); c.ellipse(0, -H + 30, wt * 0.92, 104, 0, 0, 7); c.fill();
+    c.fillStyle = rgba(barkDeep, 0.55); c.beginPath(); c.ellipse(wt * 0.1, -H + 6, wt * 0.6, 60, 0, 0, 7); c.fill();
+    limbPass(limbs, 0.1, 0.16, 1.15, rgba(barkDeep, 1), 4, 0.35);
+    limbPass(limbs, 0, 0, 1, T.bark, 0, 1);
+    limbPass(limbs, 0.16, 0.18, 0.5, barkDeep, 1.2, 0.5);
+    limbPass(limbs, -0.2, -0.22, 0.32, barkLit, 0.8, 0.85);
+    c.lineCap = 'round';
+    for (const [color, shift, scale, alpha] of [[T.bark, 0, 1, 1], [barkLit, -1, 0.35, 0.8]]) {
+        c.strokeStyle = color; c.globalAlpha = alpha;
+        for (const { A, C, N, width } of stems) {
+            c.lineWidth = width * scale; c.beginPath();
+            c.moveTo(A[0] + shift, A[1] + shift); c.quadraticCurveTo(C[0] + shift, C[1] + shift, N[0] + shift, N[1] + shift); c.stroke();
+        }
+    }
+    c.globalAlpha = 1;
+    // bark strokes along the thick branches
+    c.strokeStyle = rgba(barkDeep, 0.45);
+    for (const { points, w0, w1 } of limbs) {
+        if (w0 < 12) { continue; }
+        for (let i = 1; i < points.length - 1; i += 1) {
+            const w = (w0 + ((w1 - w0) * i) / points.length) * 0.3;
+            const [ax, ay] = points[i];
+            const [bx, by] = points[i + 1];
+            const off = (rnd() - 0.5) * w * 2;
+            c.lineWidth = 0.8 + rnd() * 1.4; c.beginPath();
+            c.moveTo(ax + off, ay + off * 0.4); c.lineTo(ax + (bx - ax) * 0.7 + off, ay + (by - ay) * 0.7 + off * 0.4); c.stroke();
+        }
+    }
+
+    // 3. front twigs with leaves that partly cover the branches
+    const front = clumps.filter((clump, i) => i % 5 === 0).map(([x, y, r]) => [x + (rnd() - 0.5) * r, y + (rnd() - 0.2) * r * 0.8, r * (0.4 + rnd() * 0.22)]);
+    mass(front, 4, 8, 0.8, deep, 3);
+    leaves(front, 12, 1.1, [shade, T.foliage, T.foliage], 8, false);
+    leaves(front, 9, 1.0, [lit, glint, T.foliage], 7.5, true);
+
+    // 4. shared light over crown and branches: warm from top left, cool in the shadow bottom right
+    c.globalCompositeOperation = 'source-atop';
+    const cy = -H - crownR * 0.45;
+    let g = c.createRadialGradient(-crownR * 0.75, cy - crownR * 0.7, 0, -crownR * 0.75, cy - crownR * 0.7, crownR * 1.9);
+    g.addColorStop(0, job.night ? 'rgba(190,215,255,.34)' : 'rgba(255,246,190,.36)'); g.addColorStop(1, 'rgba(255,246,190,0)');
+    c.fillStyle = g; c.fillRect(x0, y0, x1 - x0, y1 - y0);
+    g = c.createLinearGradient(-crownR * 0.4, cy - crownR * 0.4, crownR * 0.9, cy + crownR * 0.9);
+    g.addColorStop(0, 'rgba(18,20,80,0)'); g.addColorStop(1, 'rgba(18,20,80,.36)');
+    c.fillStyle = g; c.fillRect(x0, y0, x1 - x0, y1 - y0);
+    c.globalCompositeOperation = 'source-over';
+
+    // 5. root flare and trunk
+    const slim = job.slim ? 0.28 : 1;
+    const half = (y) => wt + (wb - wt + 26 * slim) * Math.pow(1 - Math.min(1, -Math.min(0, y - 10) / (190 * (job.slim ? 0.45 : 1))), 2.3) + Math.sin(y / 37) * 2.4 * slim;
+    const flare = (dir, reach, width, lift) => {
+        const pts = [];
+        for (let t = 0; t <= 1; t += 0.1) { pts.push([dir * (wt - 10 + (wb + reach - wt) * t), -lift * Math.pow(1 - t, 2.4) + 12 * t - 2]); }
+        c.fillStyle = T.bark; c.fill(new Path2D(taper(pts, width, 5)));
+        c.fillStyle = rgba(dir < 0 ? barkLit : barkDeep, 0.6); c.fill(new Path2D(taper(pts.map(([x, y]) => [x - 2, y - width * 0.24]), width * 0.3, 1.5)));
+    };
+    for (const [dir, reach, width, lift] of [[-1, 150, 44, 90], [1, 140, 40, 84], [-1, 84, 28, 56], [1, 76, 26, 50]]) { flare(dir, reach * slim, width * (job.slim ? 0.4 : 1), lift * slim); }
+    const mainCtx = c;
+    const layer = document.createElement('canvas');
+    layer.width = canvas.width; layer.height = canvas.height;
+    c = layer.getContext('2d');
+    c.setTransform(q, 0, 0, q, -x0 * q, -y0 * q);
+    const top = -H + 10;
+    const trunk = new Path2D();
+    trunk.moveTo(-half(10), 12);
+    for (let y = 0; y >= top; y -= 10) { trunk.lineTo(-half(y), y); }
+    for (let y = top; y <= 10; y += 10) { trunk.lineTo(half(y), y); }
+    trunk.closePath();
+    const span = wb + 30;
+    g = c.createLinearGradient(-span, 0, span, 0);
+    g.addColorStop(0, barkLit); g.addColorStop(0.26, mix(T.bark, '#ffdca6', 0.12)); g.addColorStop(0.5, T.bark); g.addColorStop(0.8, T.barkDark); g.addColorStop(0.93, barkDeep); g.addColorStop(1, mix(barkDeep, '#7f9be0', 0.3));
+    c.fillStyle = g; c.fill(trunk);
+    c.save(); c.clip(trunk);
+    for (let i = 0; i < 150; i++) {
+        const x = (rnd() * 2 - 1) * wb;
+        const y = 8 - rnd() * (H + 20);
+        const len = 26 + rnd() * 110;
+        const bend = (rnd() - 0.5) * 16;
+        const side = x / wb;
+        c.lineWidth = 1.2 + rnd() * 3.4;
+        c.strokeStyle = rgba(barkDeep, 0.22 + rnd() * 0.3);
+        c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + bend, y - len / 2, x + bend * 0.4, y - len); c.stroke();
+        if (side < 0.35) {
+            c.lineWidth = 0.9 + rnd() * 1.6; c.strokeStyle = rgba(barkLit, 0.16 + rnd() * 0.26);
+            c.beginPath(); c.moveTo(x - 2.6, y); c.quadraticCurveTo(x + bend - 2.6, y - len / 2, x + bend * 0.4 - 2.6, y - len); c.stroke();
+        }
+    }
+    for (let i = 0; i < 4; i++) {
+        const kx = (rnd() - 0.5) * wt * 1.5;
+        const ky = -24 - rnd() * 40 - (i > 1 ? H * 0.82 : 0);
+        c.fillStyle = rgba(barkDeep, 0.75); c.beginPath(); c.ellipse(kx, ky, 10, 6.5, 0, 0, 7); c.fill();
+        c.strokeStyle = rgba(barkLit, 0.5); c.lineWidth = 1.2; c.beginPath(); c.ellipse(kx, ky, 14, 9.5, 0, 0, 7); c.stroke();
+    }
+    // crown shadow on top, ground shadow below, light spots through the leaves
+    g = c.createLinearGradient(0, top, 0, -H + 230);
+    g.addColorStop(0, 'rgba(14,10,44,.55)'); g.addColorStop(1, 'rgba(14,10,44,0)');
+    c.fillStyle = g; c.fillRect(-span, top, span * 2, 240);
+    g = c.createLinearGradient(0, -46, 0, 12);
+    g.addColorStop(0, 'rgba(14,10,44,0)'); g.addColorStop(1, 'rgba(14,10,44,.34)');
+    c.fillStyle = g; c.fillRect(-span, -46, span * 2, 60);
+    blur(5); c.globalCompositeOperation = 'lighter';
+    c.fillStyle = job.night ? 'rgba(150,180,255,.12)' : 'rgba(255,236,170,.18)';
+    c.beginPath();
+    for (let i = 0; i < 16; i++) {
+        const sx = -wt * 0.9 + rnd() * wt * 1.5;
+        const sy = -40 - rnd() * (H - 120);
+        const rx = 7 + rnd() * 16;
+        c.moveTo(sx + rx, sy); c.ellipse(sx, sy, rx, 5 + rnd() * 10, 0, 0, 7);
+    }
+    c.fill();
+    c.globalCompositeOperation = 'source-over'; blur(0);
+    c.restore();
+    // fade the trunk top so it blends into the branch bases without an edge
+    c.globalCompositeOperation = 'destination-in';
+    g = c.createLinearGradient(0, top + 6, 0, top + 120);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,1)');
+    c.fillStyle = g; c.fillRect(x0, y0, x1 - x0, y1 - y0);
+    c = mainCtx;
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(layer, 0, 0); c.restore();
+    // moss at the base
+    for (let i = 0; i < 46; i++) {
+        const x = (rnd() * 2 - 1) * (wb + 60);
+        const y = 6 - rnd() * rnd() * 46;
+        const r = 4 + rnd() * 9;
+        c.fillStyle = mix(T.foliage, '#1d5a2a', 0.55); c.beginPath(); c.ellipse(x + 1.5, y + 2, r, r * 0.7, 0, 0, 7); c.fill();
+        c.fillStyle = mix(T.foliage, '#d8f08a', 0.3 + rnd() * 0.3); c.beginPath(); c.ellipse(x - 1, y - 1, r * 0.7, r * 0.45, 0, 0, 7); c.fill();
+    }
+
+    // 6. soil and roots on their own layer (edges fade into the plain ground behind)
+    {
+        const soilTop = 22;
+        const upper = c;
+        const ground = document.createElement('canvas');
+        ground.width = canvas.width; ground.height = canvas.height;
+        c = ground.getContext('2d');
+        c.setTransform(q, 0, 0, q, -x0 * q, -y0 * q);
+        c.lineCap = 'round';
+        // soil layers
+        blur(12);
+        for (const [depth, color, alpha, thick] of [[60, '#1c0d07', 0.6, 70], [190, '#a06a44', 0.3, 80], [330, '#2e170f', 0.45, 100], [480, '#a8734c', 0.22, 80], [650, '#1c0f0d', 0.5, 140]]) {
+            c.strokeStyle = rgba(color, alpha); c.lineWidth = thick; c.beginPath();
+            for (let x = x0; x <= x1; x += 50) {
+                const y = soilTop + depth + Math.sin(x / 260 + depth) * 28 + Math.sin(x / 90 + depth * 2) * 9;
+                if (x === x0) { c.moveTo(x, y); } else { c.lineTo(x, y); }
+            }
+            c.stroke();
+        }
+        blur(0);
+        // grain
+        for (let i = 0; i < 14000; i++) {
+            const size = 0.7 + rnd() * 2.4;
+            c.fillStyle = i % 3 ? `rgba(22,11,7,${0.1 + rnd() * 0.24})` : `rgba(226,178,128,${0.06 + rnd() * 0.16})`;
+            c.fillRect(x0 + rnd() * (x1 - x0), soilTop + rnd() * (y1 - soilTop), size, size * (0.6 + rnd() * 0.6));
+        }
+        // fine grass roots under the turf
+        for (let i = 0; i < 700; i++) {
+            const x = x0 + rnd() * (x1 - x0);
+            const len = 8 + rnd() * rnd() * 70;
+            c.strokeStyle = `rgba(232,206,164,${0.14 + rnd() * 0.26})`; c.lineWidth = 0.6 + rnd() * 0.9;
+            c.beginPath(); c.moveTo(x, soilTop); c.quadraticCurveTo(x + (rnd() - 0.5) * 16, soilTop + len * 0.5, x + (rnd() - 0.5) * 26, soilTop + len); c.stroke();
+        }
+        // stones with light and shadow
+        for (let i = 0; i < 170; i++) {
+            const big = rnd() < 0.08;
+            const rx = big ? 26 + rnd() * 26 : 4 + rnd() * 15;
+            const ry = rx * (0.55 + rnd() * 0.3);
+            const x = x0 + rnd() * (x1 - x0);
+            const y = soilTop + 30 + rnd() * (y1 - soilTop - 60);
+            const turn = (rnd() - 0.5) * 0.9;
+            const base = mix('#7a6d62', '#3f3530', rnd());
+            c.fillStyle = 'rgba(12,6,4,.5)'; c.beginPath(); c.ellipse(x + rx * 0.12, y + ry * 0.3, rx * 1.05, ry * 1.05, turn, 0, 7); c.fill();
+            const stone = c.createRadialGradient(x - rx * 0.35, y - ry * 0.45, rx * 0.05, x, y, rx * 1.1);
+            stone.addColorStop(0, mix(base, '#f1e6d6', 0.55)); stone.addColorStop(0.5, base); stone.addColorStop(1, mix(base, '#120a08', 0.6));
+            c.fillStyle = stone; c.beginPath(); c.ellipse(x, y, rx, ry, turn, 0, 7); c.fill();
+        }
+        // depth: darker downwards, warm around the root stock
+        let shadeDown = c.createLinearGradient(0, soilTop + (y1 - soilTop) * 0.35, 0, y1);
+        shadeDown.addColorStop(0, 'rgba(10,6,22,0)'); shadeDown.addColorStop(1, 'rgba(10,6,22,.5)');
+        c.fillStyle = shadeDown; c.fillRect(x0, soilTop, x1 - x0, y1 - soilTop);
+        shadeDown = c.createLinearGradient(0, soilTop, 0, soilTop + 70);
+        shadeDown.addColorStop(0, 'rgba(14,7,4,.75)'); shadeDown.addColorStop(1, 'rgba(14,7,4,0)');
+        c.fillStyle = shadeDown; c.fillRect(x0, soilTop, x1 - x0, 70);
+
+        // roots: dark hollow, fine roots, base tone, shadow below, light above
+        const rootLit = mix(job.rootBark, '#ffe9c8', 0.5);
+        const rootDeep = mix(job.rootBark, '#160a07', 0.6);
+        limbPass(job.rootLimbs, 0.06, 0.1, 1.9, 'rgba(14,7,4,1)', 9, 0.5);
+        c.strokeStyle = rgba('#0e0704', 0.4); blur(6);
+        c.beginPath();
+        for (const { A, C, N } of job.rootStems) { c.moveTo(A[0], A[1]); c.quadraticCurveTo(C[0], C[1], N[0], N[1]); }
+        c.lineWidth = 16; c.stroke(); blur(0);
+        const hair = (x, y, angle, len, width, depth) => {
+            const ex = x + Math.cos(angle) * len;
+            const ey = y + Math.sin(angle) * len;
+            c.strokeStyle = rgba(job.rootBark, 0.55 + rnd() * 0.3); c.lineWidth = width;
+            c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + Math.cos(angle + 0.5) * len * 0.5, y + Math.sin(angle + 0.5) * len * 0.5, ex, ey); c.stroke();
+            if (depth > 0) {
+                hair(ex, ey, angle + 0.5 + rnd() * 0.5, len * 0.6, width * 0.6, depth - 1);
+                hair(x + (ex - x) * 0.55, y + (ey - y) * 0.55, angle - 0.6 - rnd() * 0.5, len * 0.55, width * 0.6, depth - 1);
+            }
+        };
+        for (const { points, w0 } of job.rootLimbs) {
+            for (let i = 2; i < points.length; i += 2) {
+                const [px, py] = points[i];
+                const out = Math.atan2(py - 16, px);
+                hair(px, py, out + (rnd() < 0.5 ? 1 : -1) * (0.6 + rnd() * 0.7), 26 + rnd() * 50, Math.max(1.2, w0 * 0.1), 1);
+            }
+        }
+        for (const [nx, ny] of job.rootNodes) {
+            const out = Math.atan2(ny - 16, nx);
+            for (let i = 0; i < 3; i++) { hair(nx, ny, out + (rnd() - 0.5) * 2.2, 34 + rnd() * 46, 2.2, 1); }
+        }
+        limbPass(job.rootLimbs, 0, 0, 1, job.rootBark, 0, 1);
+        for (const [color, shift, scale, alpha] of [[job.rootBark, 0, 1, 1], [rootDeep, 1.6, 0.4, 0.5], [rootLit, -1.4, 0.34, 0.8]]) {
+            c.strokeStyle = color; c.globalAlpha = alpha;
+            for (const { A, C, N, width } of job.rootStems) {
+                c.lineWidth = (width + 2) * scale; c.beginPath();
+                c.moveTo(A[0] + shift, A[1] + shift); c.quadraticCurveTo(C[0] + shift, C[1] + shift, N[0] + shift, N[1] + shift); c.stroke();
+            }
+        }
+        c.globalAlpha = 1;
+        limbPass(job.rootLimbs, 0.16, 0.2, 0.5, rootDeep, 1.2, 0.55);
+        limbPass(job.rootLimbs, -0.18, -0.2, 0.3, rootLit, 0.8, 0.8);
+        // warm glow around each root knob
+        c.globalCompositeOperation = 'lighter';
+        for (const [nx, ny] of job.rootNodes) {
+            const glow = c.createRadialGradient(nx, ny, 10, nx, ny, 78);
+            glow.addColorStop(0, 'rgba(255,170,110,.3)'); glow.addColorStop(1, 'rgba(255,170,110,0)');
+            c.fillStyle = glow; c.fillRect(nx - 78, ny - 78, 156, 156);
+        }
+        c.globalCompositeOperation = 'source-over';
+        if (job.night) { c.globalCompositeOperation = 'source-atop'; c.fillStyle = 'rgba(11,31,90,.3)'; c.fillRect(x0, soilTop, x1 - x0, y1 - soilTop); c.globalCompositeOperation = 'source-over'; }
+        // fade edges
+        c.globalCompositeOperation = 'destination-in';
+        let fade = c.createLinearGradient(x0, 0, x1, 0);
+        fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(0.24, 'rgba(0,0,0,1)'); fade.addColorStop(0.76, 'rgba(0,0,0,1)'); fade.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = fade; c.fillRect(x0, y0, x1 - x0, y1 - y0);
+        fade = c.createLinearGradient(0, y1 - 150, 0, y1);
+        fade.addColorStop(0, 'rgba(0,0,0,1)'); fade.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = fade; c.fillRect(x0, y0, x1 - x0, y1 - y0);
+        c = upper;
+        c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(ground, 0, 0); c.restore();
+    }
+
+    // 7. slight bloom
+    const copy = document.createElement('canvas');
+    copy.width = canvas.width; copy.height = canvas.height;
+    const c2 = copy.getContext('2d');
+    c2.filter = `blur(${9 * q}px) saturate(1.25)`;
+    c2.drawImage(canvas, 0, 0);
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalCompositeOperation = 'soft-light'; c.globalAlpha = 0.5; c.drawImage(copy, 0, 0);
+    c.globalCompositeOperation = 'lighter'; c.globalAlpha = 0.1; c.drawImage(copy, 0, 0);
+    c.globalCompositeOperation = 'source-over'; c.globalAlpha = 1;
+}
+
+/* ------------------------------------------------------------------ View */
+const stage = $('#stage');
+const world = $('#world');
+function applyView() {
+    world.setAttribute('transform', `translate(${n1(view.x)} ${n1(view.y)}) scale(${view.k.toFixed(4)})`);
+    $('#worldBack').setAttribute('transform', world.getAttribute('transform'));
+    $('#paint').style.transform = `translate(${n1(view.x + paintBox.x0 * view.k)}px, ${n1(view.y + paintBox.y0 * view.k)}px) scale(${(view.k / paintBox.q).toFixed(5)})`;
+    $('#scene').classList.toggle('far', view.k < 0.8);
+    $('#stage .bgimg').style.transform = `translate(${n1(clamp(view.x * 0.02, -45, 45))}px, ${n1(clamp(view.y * 0.02, -45, 45))}px)`;
+}
+function freeArea() {
+    const rect = stage.getBoundingClientRect();
+    const left = $('#list').classList.contains('open') ? 340 : 0;
+    const right = $('#panel').classList.contains('open') ? Math.min(430, rect.width * 0.5) : 0;
+    return { left, width: Math.max(200, rect.width - left - right), height: rect.height };
+}
+let anim = 0;
+function flyTo(target) {
+    cancelAnimationFrame(anim);
+    const from = { ...view };
+    const t0 = performance.now();
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const step = (now) => {
+        const t = reduce ? 1 : clamp((now - t0) / 380, 0, 1);
+        const e = 1 - Math.pow(1 - t, 3);
+        view.x = from.x + (target.x - from.x) * e;
+        view.y = from.y + (target.y - from.y) * e;
+        view.k = from.k + (target.k - from.k) * e;
+        applyView();
+        if (t < 1) { anim = requestAnimationFrame(step); }
+    };
+    anim = requestAnimationFrame(step);
+}
+function fitBox(box, animate = true, maxK = 1.6) {
+    const area = freeArea();
+    const k = clamp(Math.min(area.width / (box.x1 - box.x0), area.height / (box.y1 - box.y0)) * 0.96, 0.05, maxK);
+    const target = { k, x: area.left + area.width / 2 - ((box.x0 + box.x1) / 2) * k, y: area.height / 2 - ((box.y0 + box.y1) / 2) * k };
+    if (animate) { flyTo(target); } else { Object.assign(view, target); applyView(); }
+}
+function focusNode(i) {
+    const q = pos.get(i);
+    if (!q) { return; }
+    const area = freeArea();
+    const k = Math.max(view.k, 1.25);
+    flyTo({ k, x: area.left + area.width / 2 - q.x * k, y: area.height / 2 - q.y * k });
+}
+function zoomAt(cx, cy, factor) {
+    const k = clamp(view.k * factor, 0.05, 6);
+    view.x = cx - ((cx - view.x) * k) / view.k;
+    view.y = cy - ((cy - view.y) * k) / view.k;
+    view.k = k;
+    applyView();
+}
+
+const pointers = new Map();
+let drag = null;
+stage.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('#legend, #zoom')) { return; }
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    drag = { x: e.clientX, y: e.clientY, moved: false, target: e.target, pinch: 0 };
+    cancelAnimationFrame(anim);
+});
+window.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId) || !drag) { return; }
+    const prev = pointers.get(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const rect = stage.getBoundingClientRect();
+    if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
+        if (drag.pinch) { zoomAt((a.x + b.x) / 2 - rect.left, (a.y + b.y) / 2 - rect.top, dist / drag.pinch); }
+        drag.pinch = dist;
+        drag.moved = true;
+        return;
+    }
+    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) { drag.moved = true; stage.classList.add('drag'); }
+    if (drag.moved) { view.x += e.clientX - prev.x; view.y += e.clientY - prev.y; applyView(); }
+});
+window.addEventListener('pointerup', (e) => {
+    if (!pointers.has(e.pointerId)) { return; }
+    pointers.delete(e.pointerId);
+    stage.classList.remove('drag');
+    if (drag && !drag.moved) {
+        const node = drag.target.closest && drag.target.closest('[data-i]');
+        const group = drag.target.closest && drag.target.closest('[data-g]');
+        if (node) { select(Number(node.dataset.i), false); } else if (group) {
+            // Clicking a label pins the highlight; clicking it again releases it, another one switches.
+            pinKey = pinKey === group.dataset.g ? '' : group.dataset.g;
+            // After releasing, do not re-highlight on hover while the pointer rests on the label.
+            hoverMute = pinKey ? '' : group.dataset.g;
+            showHighlight('');
+            if (pinKey && groupBox.has(pinKey)) { fitBox(groupBox.get(pinKey)); }
+        } else if (drag.target.closest('#scene, .sky')) { select(null); }
+    }
+    if (pointers.size === 0) { drag = null; } else if (drag) { drag.pinch = 0; }
+});
+window.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); });
+stage.addEventListener('wheel', (e) => {
+    if (e.target.closest('#legend')) { return; }
+    e.preventDefault();
+    const rect = stage.getBoundingClientRect();
+    zoomAt(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0016)));
+}, { passive: false });
+
+const tip = $('#tip');
+const hl = document.createElement('style');
+document.head.append(hl);
+let hlKey = '';
+let pinKey = '';
+let hoverMute = '';
+/** Highlight a branch or twig: everything else recedes. A clicked label stays until clicked again. */
+function showHighlight(hoverKey) {
+    const key = hoverKey || pinKey;
+    if (key + '|' + pinKey === hlKey) { return; }
+    hlKey = key + '|' + pinKey;
+    const sel0 = (k) => `[data-s${k.endsWith(SEP) ? '^' : ''}="${CSS.escape(k)}"]`;
+    hl.textContent = (key ? `#world .node:not(${sel0(key)}) { opacity: .22; }` : '')
+        + (pinKey ? `#world [data-g="${CSS.escape(pinKey)}"] rect { stroke: #1f9d55; stroke-width: 3.5; }` : '');
+}
+stage.addEventListener('mousemove', (e) => {
+    const over = e.target.closest && e.target.closest('[data-g]');
+    const hoverKey = over && !(drag && drag.moved) ? over.dataset.g : '';
+    if (hoverKey !== hoverMute) { hoverMute = ''; }
+    showHighlight(hoverMute ? '' : hoverKey);
+    const node = e.target.closest && e.target.closest('[data-i]');
+    if (!node || (drag && drag.moved)) { tip.style.display = 'none'; return; }
+    const f = F[Number(node.dataset.i)];
+    tip.innerHTML = `<b>${esc(f.name)}</b><small>${LEVELS[lvl(f)].name}${place(f) ? ' · ' + esc(place(f)) : ''} · +${f.added} −${f.deleted}${isDone(f) ? ' · geprüft' : ''}${isFlag(f) ? ' · Befund' : ''}</small>`;
+    tip.style.display = 'block';
+    tip.style.left = Math.min(e.clientX + 14, innerWidth - 370) + 'px';
+    tip.style.top = e.clientY + 16 + 'px';
+});
+stage.addEventListener('mouseleave', () => { tip.style.display = 'none'; hoverMute = ''; showHighlight(''); });
+
+/* ------------------------------------------------------------------ UI */
+function toast(text) {
+    const el = $('#toast');
+    el.textContent = text;
+    el.classList.add('on');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => el.classList.remove('on'), 2600);
+}
+function burst(i, colors, count = 10) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { return; }
+    const q = pos.get(i);
+    const rect = stage.getBoundingClientRect();
+    const x = q ? rect.left + view.x + q.x * view.k : innerWidth / 2;
+    const y = q ? rect.top + view.y + q.y * view.k : 80;
+    for (let n = 0; n < count; n++) {
+        const el = document.createElement('i');
+        el.className = 'petal';
+        el.style.cssText = `left:${x}px;top:${y}px;background:${colors[n % colors.length]}`;
+        document.body.append(el);
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 40 + Math.random() * 70;
+        el.animate([{ transform: 'translate(-50%,-50%) rotate(0)', opacity: 1 }, { transform: `translate(${Math.cos(angle) * dist}px, ${Math.sin(angle) * dist + 60}px) rotate(${Math.random() * 540}deg)`, opacity: 0 }], { duration: 900 + Math.random() * 500, easing: 'cubic-bezier(.2,.7,.3,1)' }).onfinish = () => el.remove();
+    }
+}
+function leafRain(colors) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { return; }
+    for (let n = 0; n < 70; n++) {
+        const el = document.createElement('i');
+        el.className = 'petal';
+        el.style.cssText = `left:${Math.random() * 100}vw;top:-20px;background:${colors[n % colors.length]};width:14px;height:14px`;
+        document.body.append(el);
+        el.animate([{ transform: 'translateY(0) rotate(0)' }, { transform: `translate(${(Math.random() - .5) * 240}px, ${innerHeight + 60}px) rotate(${Math.random() * 900}deg)` }], { duration: 2600 + Math.random() * 2600, delay: Math.random() * 900, easing: 'ease-in' }).onfinish = () => el.remove();
+    }
+}
+
+function renderChrome() {
+    const treeFiles = F.filter(onTree);
+    const done = treeFiles.filter(isDone).length;
+    const off = F.filter((f) => !onTree(f));
+    const flags = F.filter(isFlag).length;
+    $('#progress .fill').style.width = (treeFiles.length ? (done / treeFiles.length) * 100 : 0) + '%';
+    $('#progress .txt').textContent = `${done} von ${treeFiles.length} am Baum geprüft` + (off.length ? ` · drumherum ${off.filter(isDone).length} von ${off.length}` : '') + (flags ? ` · ${flags} ${flags === 1 ? 'Befund' : 'Befunde'}` : '');
+    let html = `<h4><span>${isTech() ? 'Technische Ansicht' : esc(currentTree.name) + (currentTree.sceneName ? ' · ' + esc(currentTree.sceneName[0].toUpperCase() + currentTree.sceneName.slice(1)) : '')} · innen kritisch, außen leicht</span></h4>`;
+    for (const level of ORDER) {
+        const files = F.filter((f) => lvl(f) === level);
+        if (files.length === 0) { continue; }
+        if (level === 'flower' && F.some(onTree)) { html += '<div class="sep"></div>'; }
+        const L = LEVELS[level];
+        html += `<button class="lv${filter === level ? ' on' : ''}" data-level="${level}"><span class="sw" style="background:${L.fill};border-color:${L.line}"></span><span><b>${L.plural}</b><small>${L.hint}</small></span><span class="n">${files.filter(isDone).length}/${files.length}</span></button>`;
+    }
+    $('#legend').innerHTML = html;
+    document.body.dataset.theme = theme;
+    document.querySelectorAll('#themes [data-theme]').forEach((b) => b.classList.toggle('on', b.dataset.theme === theme));
+    $('#shapeBtn').textContent = 'Baumform: ' + ({ fir: 'Tanne', leaf: 'Laubbaum' }[S.shape] || 'automatisch');
+    $('#byBtn').textContent = byFolder() ? 'Äste nach Themen gliedern' : 'Äste nach Ordnern gliedern';
+    document.body.classList.toggle('panel-open', sel !== null);
+    document.body.classList.toggle('list-open', $('#list').classList.contains('open'));
+}
+
+function renderList() {
+    if (!$('#list').classList.contains('open')) { return; }
+    const query = $('#q').value.trim().toLowerCase();
+    let html = '';
+    let current = null;
+    for (const f of ordered()) {
+        if (query && !(f.path.toLowerCase().includes(query) || place(f).toLowerCase().includes(query))) { continue; }
+        if (listMode === 'open' && isDone(f)) { continue; }
+        if (listMode === 'flag' && !isFlag(f)) { continue; }
+        if (lvl(f) !== current) {
+            current = lvl(f);
+            const files = F.filter((x) => lvl(x) === current);
+            html += `<h5><span>${LEVELS[current].plural}</span><span>${files.filter(isDone).length}/${files.length}</span></h5>`;
+        }
+        const dot = isFlag(f) ? ['flag', '!'] : isDone(f) ? ['done', '✓'] : isStale(f) ? ['stale', '↻'] : ['', ''];
+        html += `<div class="it${sel === f.i ? ' sel' : ''}" data-i="${f.i}"><span class="dot ${dot[0]}">${dot[1]}</span><span class="nm">${esc(f.name)}<small>${esc(place(f) || LEVELS[lvl(f)].hint)}</small></span><span class="ld">+${f.added} −${f.deleted}</span></div>`;
+    }
+    $('#list .items').innerHTML = html || '<h5><span>Nichts gefunden.</span></h5>';
+}
+
+function editorLink(f, line) {
+    if (!editorUrl) { return ''; }
+    const path = encodeURI(f.path).replace(/#/g, '%23').replace(/&/g, '%26').replace(/\?/g, '%3F');
+    return editorUrl.replace('{path}', () => path).replace('{line}', () => String(Number(line) || 1));
+}
+
+function renderPanel() {
+    const panel = $('#panel');
+    if (sel === null) { panel.classList.remove('open'); return; }
+    const f = F[sel];
+    const L = LEVELS[lvl(f)];
+    const s = st(f);
+    const link = editorLink(f, (f.checks.find((c) => c.line) || {}).line);
+    panel.classList.add('open');
+    panel.innerHTML = `
+        <button class="x" data-act="close" title="Schließen (Esc)">×</button>
+        <div class="crumb"><span class="chip" style="--c:${L.line};--b:${L.fill}">${L.name}</span>${onTree(f) ? `<span class="grp">${esc(grp(f))}</span>` : ''}${subOf.get(f.i) ? `<span class="grp">${esc(subOf.get(f.i))}</span>` : ''}${f.test ? '<span class="grp">Test</span>' : ''}</div>
+        <h2>${esc(f.name)}</h2>
+        <div class="path" data-act="copy" title="Pfad kopieren">${esc(f.path)}</div>
+        <div class="meta">${STATUS[f.status] || f.status} · <b class="addc">+${f.added}</b> <b class="delc">−${f.deleted}</b>${f.oldPath ? ` · vorher ${esc(f.oldPath)}` : ''}${isStale(f) ? ' · <span class="stale">seit deiner Prüfung geändert</span>' : ''}</div>
+        ${f.why ? `<h3>Warum hängt das hier?</h3><p>${esc(f.why)}</p>` : ''}
+        ${f.checks.length ? `<h3>Prüfpunkte</h3><ul class="checks">${f.checks.map((c, j) => `<li><label><input type="checkbox" data-check="${j}"${s.checks && s.checks[j] ? ' checked' : ''}><span>${esc(c.text)}</span></label>${Number.isInteger(c.line) ? `<button class="ln" data-act="diff" data-line="${c.line}" title="Im Diff zeigen">Z. ${c.line}</button>` : ''}</li>`).join('')}</ul>` : ''}
+        ${findings(f).length ? `<h3>Befunde an der Zeile</h3><ul class="finds">${findings(f).map((x) => `<li><span class="sev" style="--c:${SEVERITY[x.sev].color}">${SEVERITY[x.sev].name}</span><button class="ln" data-act="diff" data-line="${x.line}" title="Im Diff zeigen">Z. ${x.line}</button><span>${esc(x.text)}</span><button class="ln" data-act="delfinding" data-j="${findings(f).indexOf(x)}" title="Befund löschen">×</button></li>`).join('')}</ul>` : ''}
+        <h3>Notiz</h3>
+        <textarea id="note" placeholder="Befund, Frage, Merker …">${esc(s.note || '')}</textarea>
+        <div class="row">
+            <label><input type="checkbox" id="flag"${s.flag ? ' checked' : ''}> Befund (setzt einen Käfer)</label>
+            <label>Umhängen: <select id="move">${ORDER.map((level) => `<option value="${level}"${level === lvl(f) ? ' selected' : ''}>${LEVELS[level].name}${level === f.level ? ' (Vorschlag)' : ''}</option>`).join('')}</select></label>
+        </div>
+        <div class="actions">
+            <button class="primary" data-act="done">${isDone(f) ? '✓ Geprüft (zurücknehmen)' : 'Als geprüft abhaken'}</button>
+            <button data-act="diff">Diff ansehen</button>
+            ${link ? `<a class="btn" href="${esc(link)}">Im Editor öffnen</a>` : ''}
+            <button data-act="next">Nächste offene →</button>
+        </div>`;
+}
+
+let currentTree = TREES[0];
+function render() {
+    currentTree = build();
+    if (!isTech() && paintJob.key !== paintedKey) { const t0 = performance.now(); paintTree(paintJob); paintedKey = paintJob.key; paintMs = Math.round(performance.now() - t0); }
+    applyView();
+    renderChrome();
+    renderList();
+    renderPanel();
+    justDone = null;
+}
+
+/** Update label counters and colours. */
+function updateLabels() {
+    for (const el of document.querySelectorAll('#world [data-g]')) {
+        const [g, sub] = el.dataset.g.split(SEP);
+        let files = F.filter((f) => onTree(f) && grp(f) === g);
+        if (el.classList.contains('rlabel')) { files = files.filter((f) => lvl(f) === 'root'); }
+        else if (el.classList.contains('slabel')) { files = files.filter((f) => subOf.get(f.i) === sub); }
+        const done = files.filter(isDone).length;
+        el.classList.toggle('full', files.length > 0 && done === files.length);
+        if (el.classList.contains('glabel')) { el.querySelector('.cnt').textContent = `${done} / ${files.length} geprüft`; }
+        else { const t = el.querySelector('text'); t.textContent = t.textContent.replace(/\d+\/\d+$/, `${done}/${files.length}`); }
+    }
+}
+
+/** Checking, selecting, filtering and findings do not change the layout: only update nodes, labels and bars. */
+function refresh() {
+    for (const el of document.querySelectorAll('#world [data-i]')) {
+        const f = F[Number(el.dataset.i)];
+        el.setAttribute('class', nodeClass(f));
+        const marks = el.querySelector('.bdg');
+        if (marks) { marks.innerHTML = badgeMarks(f, Number(marks.dataset.x), Number(marks.dataset.y)); }
+    }
+    updateLabels();
+    const tree = F.filter(onTree);
+    $('#stage').style.setProperty('--p', (tree.length ? tree.filter(isDone).length / tree.length : 0).toFixed(3));
+    renderChrome();
+    renderList();
+    renderPanel();
+    justDone = null;
+}
+
+function select(i, fly = true) {
+    sel = i;
+    refresh();
+    // The open diff always shows the selected file, otherwise checks and findings would hit the wrong one.
+    if ($('#diff').classList.contains('open')) { if (i === null) { closeDiff(); } else { openDiff(); } }
+    if (i !== null && fly) { focusNode(i); }
+}
+
+function next() {
+    const list = ordered();
+    const start = sel === null ? -1 : list.findIndex((f) => f.i === sel);
+    for (let n = 1; n <= list.length; n++) {
+        const f = list[(start + n) % list.length];
+        if (!isDone(f)) { select(f.i); return; }
+    }
+    toast('Alles geprüft. Der Baum steht.');
+}
+
+function toggleDone(i) {
+    const f = F[i];
+    const s = mut(f);
+    const before = onTree(f) && F.filter((x) => onTree(x) && grp(x) === grp(f)).every(isDone);
+    if (isDone(f)) { delete s.done; } else { s.done = f.hash; justDone = i; }
+    save();
+    const after = onTree(f) && F.filter((x) => onTree(x) && grp(x) === grp(f)).every(isDone);
+    // Rebuild only when a group becomes complete or stops being so (it blooms or wilts).
+    // Without a background image the drawn sun moves with progress, which also needs a rebuild.
+    if (after !== before || (!(DATA.backgrounds || []).length && !isTech())) { render(); } else { refresh(); }
+    if (!isDone(f)) { return; }
+    burst(i, [currentTree.blossom, currentTree.leaf, '#ffd54f']);
+    const treeFiles = F.filter(onTree);
+    if (treeFiles.length && treeFiles.every(isDone)) {
+        leafRain([currentTree.leaf, currentTree.blossom, currentTree.fruitFill, '#ffd54f']);
+        toast('Baum komplett geprüft. Stark!');
+    } else if (onTree(f) && !before && F.filter((x) => onTree(x) && grp(x) === grp(f)).every(isDone)) {
+        toast(`Bereich „${grp(f)}“ ist durch und blüht.`);
+    } else if (TREE.includes(lvl(f)) && F.filter((x) => lvl(x) === lvl(f)).every(isDone)) {
+        toast(`Alle ${LEVELS[lvl(f)].plural} geprüft.`);
+    }
+}
+
+function copy(text, message) {
+    const done = () => toast(message);
+    const fallback = () => {
+        const area = document.createElement('textarea');
+        area.value = text;
+        document.body.append(area);
+        area.select();
+        document.execCommand('copy');
+        area.remove();
+        done();
+    };
+    if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).then(done, fallback); } else { fallback(); }
+}
+
+function report() {
+    const list = ordered();
+    const treeFiles = list.filter(onTree);
+    const line = (f) => `- \`${f.path}\` (${LEVELS[lvl(f)].name}${f.group ? ', ' + f.group : ''})`;
+    const lines = [`# Review ${DATA.title}`, '', `Branch \`${DATA.branch}\` gegen \`${DATA.base}\`, Stand ${DATA.headSha}${DATA.worktree ? ' plus Arbeitsverzeichnis' : ''}.`, `${treeFiles.filter(isDone).length} von ${treeFiles.length} Dateien am Baum geprüft.`, ''];
+    const flagged = list.filter(isFlag);
+    lines.push(`## Befunde (${flagged.length})`, '');
+    for (const f of flagged) {
+        lines.push(line(f) + (st(f).note ? `: ${st(f).note.trim().replace(/\n+/g, ' / ')}` : ''));
+        for (const x of findings(f)) { lines.push(`  - \`${f.path}:${x.line}\` [${SEVERITY[x.sev].name}] ${x.text}`); }
+    }
+    if (flagged.length === 0) { lines.push('Keine.'); }
+    const noted = list.filter((f) => !isFlag(f) && (st(f).note || '').trim());
+    if (noted.length) {
+        lines.push('', '## Notizen', '');
+        for (const f of noted) { lines.push(`${line(f)}: ${st(f).note.trim().replace(/\n+/g, ' / ')}`); }
+    }
+    const openChecks = [];
+    for (const f of list.filter(isDone)) {
+        f.checks.forEach((c, j) => { if (!(st(f).checks || {})[j]) { openChecks.push(`- \`${f.path}${c.line ? ':' + c.line : ''}\`: ${c.text}`); } });
+    }
+    if (openChecks.length) { lines.push('', '## Abgehakt, aber Prüfpunkt offen', '', ...openChecks); }
+    const open = list.filter((f) => !isDone(f) && lvl(f) !== 'cloud');
+    lines.push('', `## Noch offen (${open.length}, kritischste zuerst)`, '');
+    for (const f of open) { lines.push(line(f) + (isStale(f) ? ' – seit der Prüfung geändert' : '')); }
+    copy(lines.join('\n'), 'Bericht als Markdown kopiert.');
+}
+
+/* ------------------------------------------------------------------ Diff */
+let diffSince = true;
+function openDiff(line, keepScroll = false) {
+    if (sel === null) { return; }
+    const f = F[sel];
+    const box = $('#diff');
+    // If the file changed since it was checked and the build knows the checked version, show only that difference.
+    const hasSince = Boolean(f.since) && st(f).done === f.sinceFrom;
+    const text0 = hasSince && diffSince ? f.since : f.diff;
+    box.querySelector('header').innerHTML = `<span class="nm">${esc(f.path)}</span>${hasSince ? `<button data-act="since">${diffSince ? 'Nur Änderungen seit meiner Prüfung ✓' : 'Gesamter Diff ✓'}</button>` : ''}<span class="hint">Zeilennummer anklicken: Befund</span><b class="addc">+${f.added}</b><b class="delc">−${f.deleted}</b>
+        <button class="primary" data-act="done">${isDone(f) ? '✓ Geprüft' : 'Als geprüft abhaken'}</button><button data-act="closediff">Schließen</button>`;
+    const body = box.querySelector('.body');
+    const scroll = body.scrollTop;
+    if (!text0) {
+        body.innerHTML = `<div class="msg">${esc(f.note || 'Kein Diff vorhanden.')}</div>`;
+    } else {
+        const pins = new Map();
+        for (const c of f.checks) { if (c.line) { pins.set(c.line, (pins.get(c.line) ? pins.get(c.line) + ' · ' : '') + c.text); } }
+        const rows = [];
+        const marks = (n) => findings(f).map((x, j) => (x.line === n ? `<div class="dl find" style="--c:${SEVERITY[x.sev].color}"><span class="sev" style="--c:${SEVERITY[x.sev].color}">${SEVERITY[x.sev].name}</span><span>${esc(x.text)}</span><button data-fdel="${j}" title="Befund löschen">×</button></div>` : '')).join('');
+        const lines = text0.split('\n');
+        let o = 0;
+        let n = 0;
+        lines.forEach((text, index) => {
+            if (text.startsWith('@@')) {
+                const m = /@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(text);
+                o = Number(m[1]); n = Number(m[2]);
+                rows.push(`<div class="dl hunk"><i></i><i></i><code>${esc(text)}</code></div>`);
+                return;
+            }
+            if (text.startsWith('\\') || (text === '' && index === lines.length - 1)) { return; }
+            const kind = text[0];
+            if (kind !== '-' && pins.has(n)) { rows.push(`<div class="dl pin">Prüfpunkt: ${esc(pins.get(n))}</div>`); pins.delete(n); }
+            if (kind === '+') { rows.push(`<div class="dl add" data-n="${n}"><i></i><i>${n}</i><code>${esc(text.slice(1))}</code></div>`, marks(n)); n++; }
+            else if (kind === '-') { rows.push(`<div class="dl del"><i>${o}</i><i></i><code>${esc(text.slice(1))}</code></div>`); o++; }
+            else { rows.push(`<div class="dl" data-n="${n}"><i>${o}</i><i>${n}</i><code>${esc(text.slice(1))}</code></div>`, marks(n)); o++; n++; }
+        });
+        body.innerHTML = rows.join('');
+        body.classList.toggle('newfile', f.status === 'A' && text0 === f.diff);
+    }
+    box.classList.add('open');
+    body.scrollTop = keepScroll ? scroll : 0;
+    if (line) {
+        let target = null;
+        for (const row of body.querySelectorAll('[data-n]')) { if (Number(row.dataset.n) >= line) { target = row; break; } }
+        if (target) { target.classList.add('target'); target.scrollIntoView({ block: 'center' }); }
+    }
+}
+const closeDiff = () => $('#diff').classList.remove('open');
+$('#diff .body').addEventListener('click', (e) => {
+    if (sel === null) { return; }
+    const f = F[sel];
+    const del = e.target.closest('[data-fdel]');
+    if (del) { mut(f).findings.splice(Number(del.dataset.fdel), 1); save(); refresh(); openDiff(0, true); return; }
+    const saveBtn = e.target.closest('[data-fsave]');
+    if (saveBtn) { addFinding(saveBtn.closest('.fform')); return; }
+    const cell = e.target.closest('.dl[data-n] i:nth-child(2)');
+    if (!cell) { return; }
+    document.querySelectorAll('#diff .fform').forEach((el) => el.remove());
+    const row = cell.parentElement;
+    const form = document.createElement('div');
+    form.className = 'dl fform';
+    form.dataset.line = row.dataset.n;
+    form.innerHTML = `<select>${Object.entries(SEVERITY).map(([key, v]) => `<option value="${key}">${v.name}</option>`).join('')}</select><input placeholder="Befund zu Zeile ${row.dataset.n} … (Enter speichert, Esc verwirft)"><button class="primary" data-fsave>Speichern</button>`;
+    row.after(form);
+    form.querySelector('input').focus();
+});
+$('#diff .body').addEventListener('keydown', (e) => {
+    const form = e.target.closest('.fform');
+    if (!form) { return; }
+    if (e.key === 'Enter') { e.preventDefault(); addFinding(form); }
+    else if (e.key === 'Escape') { e.stopPropagation(); form.remove(); }
+});
+function addFinding(form) {
+    const text = form.querySelector('input').value.trim();
+    if (!text || sel === null) { form.remove(); return; }
+    const s = mut(F[sel]);
+    s.findings = s.findings || [];
+    s.findings.push({ line: Number(form.dataset.line), sev: form.querySelector('select').value, text });
+    s.findings.sort((a, b) => a.line - b.line);
+    save(); refresh(); openDiff(0, true);
+}
+
+/* ------------------------------------------------------------------ Events */
+function act(name, source) {
+    if (name === 'next') { next(); }
+    else if (name === 'list') { $('#list').classList.toggle('open'); renderChrome(); renderList(); if ($('#list').classList.contains('open')) { $('#q').focus(); } }
+    else if (name === 'report') { report(); }
+    else if (name === 'zin' || name === 'zout') { const r = stage.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, name === 'zin' ? 1.3 : 1 / 1.3); }
+    else if (name === 'fit') { fitBox(bounds); }
+    else if (name === 'close') { select(null); }
+    else if (name === 'closediff') { closeDiff(); }
+    else if (name === 'done' && sel !== null) { toggleDone(sel); if ($('#diff').classList.contains('open')) { openDiff(0, true); } }
+    else if (name === 'delfinding' && sel !== null) { mut(F[sel]).findings.splice(Number(source.dataset.j), 1); save(); refresh(); if ($('#diff').classList.contains('open')) { openDiff(0, true); } }
+    else if (name === 'since') { diffSince = !diffSince; openDiff(); }
+    else if (name === 'diff') { openDiff(source && source.dataset.line ? Number(source.dataset.line) : 0); }
+    else if (name === 'copy' && sel !== null) { copy(F[sel].path, 'Pfad kopiert.'); }
+    else if (name === 'by') { pinKey = ''; showHighlight(''); S.by = byFolder() ? 'topic' : 'folder'; save(); render(); fitBox(bounds); toast(byFolder() ? 'Äste folgen jetzt der Ordnerstruktur.' : 'Äste folgen jetzt den Themen.'); }
+    else if (name === 'shape') { S.shape = { fir: 'leaf', leaf: '' }[S.shape || ''] ?? 'fir'; save(); render(); fitBox(bounds); }
+    else if (name === 'dice') { S.dice = (S.dice || 0) + 1; save(); render(); toast(`Neu gewürfelt: ${currentTree.name}.`); }
+    else if (name === 'editor') {
+        const value = prompt('Link-Vorlage für „Im Editor öffnen“. {path} ist der Pfad ab Repository-Root, {line} die Zeile. Leer lassen, um den Knopf auszublenden.', editorUrl);
+        if (value !== null) { editorUrl = value.trim(); try { localStorage.setItem('review-tree/editor', editorUrl); } catch { /* this session only */ } renderPanel(); }
+    }
+    else if (name === 'export') {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([JSON.stringify({ id: DATA.id, state: S }, null, 2)], { type: 'application/json' }));
+        a.download = `review-tree-${DATA.id}.json`;
+        a.click();
+    }
+    else if (name === 'import') { $('#importFile').click(); }
+    else if (name === 'reset') { if (confirm('Alle Häkchen, Befunde und Notizen dieses Reviews löschen?')) { S = { files: {}, dice: S.dice, by: S.by, shape: S.shape, resetAt: Date.now() }; try { localStorage.removeItem(KEY); } catch { /* egal */ } save(); render(); } }
+}
+document.addEventListener('click', (e) => {
+    const source = e.target.closest('[data-act]');
+    if (source) { act(source.dataset.act, source); if (source.closest('#menu')) { $('#menu').open = false; } return; }
+    const pick = e.target.closest('#themes [data-theme]');
+    if (pick) {
+        theme = pick.dataset.theme;
+        try { localStorage.setItem('review-tree/theme', theme); } catch { /* this session only */ }
+        render(); fitBox(bounds);
+        return;
+    }
+    const level = e.target.closest('[data-level]');
+    if (level) { filter = filter === level.dataset.level ? null : level.dataset.level; refresh(); return; }
+    const mode = e.target.closest('[data-mode]');
+    if (mode) { listMode = mode.dataset.mode; document.querySelectorAll('[data-mode]').forEach((b) => b.classList.toggle('on', b === mode)); renderList(); return; }
+    const item = e.target.closest('#list .it');
+    if (item) { select(Number(item.dataset.i)); return; }
+    if (e.target.id === 'diff') { closeDiff(); }
+    if (!e.target.closest('#menu')) { $('#menu').open = false; }
+});
+$('#panel').addEventListener('change', (e) => {
+    if (sel === null) { return; }
+    const f = F[sel];
+    const s = mut(f);
+    if (e.target.dataset.check !== undefined) { s.checks = s.checks || {}; s.checks[e.target.dataset.check] = e.target.checked; save(); }
+    else if (e.target.id === 'flag') { s.flag = e.target.checked; save(); refresh(); if (s.flag) { toast('Käfer gesetzt. Notiz nicht vergessen.'); } }
+    else if (e.target.id === 'move') { if (e.target.value === f.level) { delete s.level; } else { s.level = e.target.value; } save(); render(); focusNode(sel); }
+});
+$('#panel').addEventListener('input', (e) => { if (e.target.id === 'note' && sel !== null) { mut(F[sel]).note = e.target.value; save(); } });
+$('#q').addEventListener('input', renderList);
+$('#importFile').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) { return; }
+    try {
+        const parsed = JSON.parse(await file.text());
+        const raw = parsed && typeof parsed === 'object' && parsed.state ? parsed.state : parsed;
+        if (!raw || typeof raw !== 'object' || !raw.files || typeof raw.files !== 'object' || Array.isArray(raw.files)) { toast('Das ist kein exportierter Fortschritt.'); e.target.value = ''; return; }
+        if (parsed.id && parsed.id !== DATA.id && !confirm(`Die Datei gehört zum Review „${parsed.id}“, dieses heißt „${DATA.id}“. Trotzdem importieren?`)) { e.target.value = ''; return; }
+        const now = Date.now();
+        const imported = cleanState(raw);
+        // An import deliberately replaces the state: its entries count as changed now.
+        for (const entry of Object.values(imported.files)) { entry.t = now; }
+        S = { ...imported, resetAt: now };
+        try { localStorage.removeItem(KEY); } catch { /* ignore */ }
+        save(); render(); toast('Fortschritt importiert.');
+    } catch { toast('Datei konnte nicht gelesen werden.'); }
+    e.target.value = '';
+});
+document.addEventListener('keydown', (e) => {
+    if (e.target.matches('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) {
+        if (e.key === 'Escape') { e.target.blur(); }
+        return;
+    }
+    const key = e.key.toLowerCase();
+    if (key === 'escape') { if ($('#diff').classList.contains('open')) { closeDiff(); } else if (sel !== null) { select(null); } else { $('#list').classList.remove('open'); renderChrome(); } }
+    else if (key === 'n') { next(); }
+    else if (key === ' ' && sel !== null) { e.preventDefault(); act('done'); }
+    else if (key === 'd' && sel !== null) { if ($('#diff').classList.contains('open')) { closeDiff(); } else { openDiff(); } }
+    else if (key === 'b' && sel !== null) { const s = mut(F[sel]); s.flag = !s.flag; save(); refresh(); }
+    else if (key === 'l') { act('list'); }
+    else if (key === '+' || key === '=') { act('zin'); }
+    else if (key === '-') { act('zout'); }
+    else if (key === '0' || key === 'f') { act('fit'); }
+});
+window.addEventListener('resize', () => applyView());
+
+/* ------------------------------------------------------------------ Start */
+window.reviewTree = { structure: () => groupNames().map((g) => ({ group: g, subs: Object.entries(Object.groupBy(F.filter((f) => onTree(f) && grp(f) === g), (f) => subOf.get(f.i) ?? '(Stamm/Wurzel)')).map(([name, list]) => `${name}: ${list.length}`) })) };
+document.title = `Review-Baum · ${DATA.title}`;
+$('#title').textContent = DATA.title;
+$('#sub').textContent = `${DATA.branch} gegen ${DATA.base} · Stand ${DATA.headSha}${DATA.worktree ? ' + Arbeitsverzeichnis' : ''}${DATA.subtitle ? ' · ' + DATA.subtitle : ''}`;
+render();
+fitBox(bounds, false);
+const announceStale = () => {
+    const staleCount = F.filter(isStale).length;
+    if (staleCount) { toast(`${staleCount} ${staleCount === 1 ? 'Datei hat' : 'Dateien haben'} sich seit deiner Prüfung geändert.`); }
+};
+if (SERVED) {
+    fetch('state', { cache: 'no-store' }).then((r) => (r.status === 404 ? 'missing' : r.ok ? r.json() : null)).then((disk) => {
+        $('#sub').textContent += ' · Fortschritt in state.json';
+        if (disk === 'missing') {
+            // No state.json but entries in the browser: usually a deliberately deleted file. Do not refill without asking.
+            const local = Object.values(S.files).filter((e) => e.done || e.flag || e.note || (e.findings || []).length).length;
+            if (local && !confirm(`Auf der Platte liegt kein Fortschritt (state.json fehlt), im Browser stehen noch ${local} Einträge zu diesem Review.\n\nOK: Einträge aus dem Browser übernehmen.\nAbbrechen: neu anfangen.`)) {
+                S = { files: {}, dice: S.dice, by: S.by, shape: S.shape, resetAt: Date.now() };
+                try { localStorage.removeItem(KEY); } catch { /* ignore */ }
+                render();
+            }
+            if (Object.keys(S.files).length) { pushState(); }
+            announceStale();
+            return;
+        }
+        // Merge instead of overwrite: per file the newer entry wins.
+        if (adopt(disk)) { fitBox(bounds, false); }
+        if (JSON.stringify(cleanState(disk).files) !== JSON.stringify(S.files)) { pushState(); }
+        announceStale();
+    }).catch(() => { announceStale(); });
+} else {
+    announceStale();
+}
+})();
+</script>
+</body>
+</html>

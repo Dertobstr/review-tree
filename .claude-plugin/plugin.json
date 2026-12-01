@@ -1,0 +1,14 @@
+{
+  "name": "review-tree",
+  "description": "Baut aus einem Branch-Diff einen interaktiven Review-Baum als HTML für menschliche Reviews.",
+  "author": {
+    "name": "Tobias Strunz"
+  },
+  "repository": "https://github.com/Dertobstr/review-tree",
+  "keywords": [
+    "code-review",
+    "git",
+    "diff"
+  ],
+  "license": "MIT"
+}

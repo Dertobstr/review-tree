@@ -1,0 +1,348 @@
+<!doctype html>
+<!-- Paints the review tree backgrounds onto a canvas (run via scripts/make-backgrounds.sh).
+     Scene and seed via the hash: generator.html#sommer:7 -->
+<meta charset="utf-8">
+<style>html, body { margin: 0; background: #000; } canvas { display: block; }</style>
+<canvas id="c" width="2560" height="1440"></canvas>
+<pre id="out" hidden></pre>
+<script>
+const SCENES = {
+    morgen: {
+        sky: ['#1b2472', '#4650b4', '#b877b4', '#ff a986'.replace(' ', ''), '#ffe3ad'], horizon: 0.7,
+        sun: { x: 0.2, y: 0.64, r: 46, color: '#fff3c8', glow: '#ffb27a' },
+        cloud: { lit: '#fff1dc', mid: '#f0a9b9', shade: '#7a6cc4', rim: '#ffffff' },
+        mountains: [['#8d86d8', '#f0b9b6'], ['#6468c4', '#d79cc0'], ['#454f9f', '#9a86c8']],
+        haze: '#ffc7a6', hills: [['#2f7f72', '#7fc7a0'], ['#3c9a52', '#9bdc72'], ['#4fb648', '#c2ec7a']],
+        grass: ['#3f9f3f', '#7fd052', '#d7f28a'], stars: 0.35, rays: 0.5, flowers: ['#ffffff', '#ffd0e0', '#fff0a0'],
+    },
+    sommer: {
+        sky: ['#0a3aa8', '#1767dc', '#3f9ef2', '#9ad6ff', '#eefaff'], horizon: 0.7,
+        sun: { x: 0.8, y: 0.14, r: 50, color: '#ffffff', glow: '#fff6c8' },
+        cloud: { lit: '#ffffff', mid: '#dbe6ff', shade: '#7790dc', rim: '#fffdf0' },
+        mountains: [['#a3bbf2', '#dcebff'], ['#7393e2', '#bcd3f8'], ['#4f78cc', '#9fc0ee']],
+        haze: '#e6f4ff', hills: [['#27906c', '#7fd0a6'], ['#33ad49', '#8fe06a'], ['#52c63f', '#b9ee66']],
+        grass: ['#2f9f37', '#62cf46', '#d3f57a'], stars: 0, rays: 0.35, lake: true, flowers: ['#ffffff', '#fff3a0', '#ffffff'],
+    },
+    abend: {
+        sky: ['#1c1556', '#55298a', '#bd3f78', '#ff7847', '#ffd47c'], horizon: 0.7,
+        sun: { x: 0.62, y: 0.66, r: 56, color: '#fff0b8', glow: '#ff8a4a' },
+        cloud: { lit: '#ffd59a', mid: '#ee6f66', shade: '#4f3486', rim: '#fff3c8' },
+        mountains: [['#7b4a9a', '#ff9a78'], ['#56338a', '#d76a80'], ['#35266a', '#8a4a8c']],
+        haze: '#ff9666', hills: [['#27555c', '#6f8f7a'], ['#2c6a4a', '#8fb062'], ['#3a8440', '#c9c85e']],
+        grass: ['#27682f', '#5a9f3a', '#f0cf6a'], stars: 0.5, rays: 0.6, lake: true, flowers: ['#ffe0a0', '#ffb0a0', '#fff6d0'],
+    },
+    nacht: {
+        sky: ['#030620', '#0a1448', '#182c82', '#2f55b4', '#86aee6'], horizon: 0.7,
+        sun: { x: 0.74, y: 0.2, r: 44, color: '#f4f8ff', glow: '#8fb4ff', moon: true },
+        cloud: { lit: '#c9dcff', mid: '#6a84d2', shade: '#182668', rim: '#eef4ff' },
+        mountains: [['#2e4698', '#6f92d8'], ['#1e2f78', '#4a6cc0'], ['#131f58', '#30509c']],
+        haze: '#5a82d8', hills: [['#113848', '#2f6f7a'], ['#154c40', '#2f8a66'], ['#1c6640', '#4fae6a']],
+        grass: ['#12492f', '#1f7a47', '#7fe0a0'], stars: 1, milky: true, rays: 0.15, fireflies: true, flowers: ['#bfe0ff', '#e0f0ff', '#a0ffd0'],
+    },
+    nebel: {
+        sky: ['#3f6fc8', '#78a8ea', '#bcdcf6', '#f3efdc', '#fff1c4'], horizon: 0.7,
+        sun: { x: 0.36, y: 0.42, r: 40, color: '#fffbe6', glow: '#fff0b0' },
+        cloud: { lit: '#ffffff', mid: '#e6ecf6', shade: '#93a8d0', rim: '#fffbe8' },
+        mountains: [['#a9c0e6', '#eef4f6'], ['#7fa0d2', '#dbe9f0'], ['#5f86bc', '#c6dcea']],
+        haze: '#fbf6e2', hills: [['#3f8f80', '#bfe0c8'], ['#48a860', '#c6eaa0'], ['#5cbe4c', '#dcf296']],
+        grass: ['#3a9a40', '#78d254', '#eef7a0'], stars: 0, rays: 0.7, mist: true, flowers: ['#ffffff', '#ffe6f0', '#fff7b0'],
+    },
+};
+
+const [sceneName, seedText] = (location.hash.slice(1) || 'sommer:1').split(':');
+const S = SCENES[sceneName] || SCENES.sommer;
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const W = canvas.width;
+const H = canvas.height;
+let seed = (Number(seedText) || 1) * 2654435761 >>> 0;
+const rand = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const lerp = (a, b, t) => a + (b - a) * t;
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const mix = (a, b, t) => { const A = rgb(a); const B = rgb(b); return `rgb(${A.map((v, i) => Math.round(lerp(v, B[i], t))).join(',')})`; };
+const rgba = (hex, alpha) => `rgba(${rgb(hex).join(',')},${alpha})`;
+
+// 1D noise for ridges and hills
+const table = Array.from({ length: 512 }, rand);
+const noise = (x) => { const i = Math.floor(x); const f = x - i; const u = f * f * (3 - 2 * f); return lerp(table[i & 511], table[(i + 1) & 511], u); };
+const fbm = (x, octaves, ridged) => { let sum = 0; let amp = 0.5; let total = 0; for (let o = 0; o < octaves; o++) { let v = noise(x); if (ridged) { v = 1 - Math.abs(2 * v - 1); v *= v; } sum += v * amp; total += amp; x = x * 2.03 + 17.1; amp *= 0.5; } return sum / total; };
+
+const horizonY = H * S.horizon;
+const sunX = S.sun.x * W;
+const sunY = S.sun.y * H;
+
+function sky() {
+    const g = ctx.createLinearGradient(0, 0, 0, horizonY + 40);
+    S.sky.forEach((color, i) => g.addColorStop(i / (S.sky.length - 1), color));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    if (S.stars) {
+        for (let i = 0; i < 900 * S.stars; i++) {
+            const y = Math.pow(rand(), 1.6) * horizonY * 0.9;
+            const size = rand() < 0.04 ? 2.4 : 0.6 + rand() * 1.1;
+            ctx.fillStyle = `rgba(255,255,${220 + Math.floor(rand() * 35)},${(0.35 + rand() * 0.65) * S.stars * (1 - y / horizonY)})`;
+            ctx.beginPath(); ctx.arc(rand() * W, y, size, 0, 7); ctx.fill();
+        }
+    }
+    if (S.milky) {
+        ctx.save();
+        ctx.translate(W * 0.42, H * 0.2); ctx.rotate(-0.5);
+        for (let i = 0; i < 2600; i++) {
+            const u = (rand() + rand() + rand()) / 3 - 0.5;
+            const x = (rand() - 0.5) * W * 1.3;
+            ctx.fillStyle = `rgba(${200 + Math.floor(rand() * 55)},${210 + Math.floor(rand() * 45)},255,${0.05 + rand() * 0.3})`;
+            ctx.beginPath(); ctx.arc(x, u * 420, 0.5 + rand() * 1.6, 0, 7); ctx.fill();
+        }
+        ctx.filter = 'blur(40px)';
+        const band = ctx.createLinearGradient(0, -200, 0, 200);
+        band.addColorStop(0, 'rgba(120,150,255,0)'); band.addColorStop(0.5, 'rgba(170,190,255,.28)'); band.addColorStop(1, 'rgba(120,150,255,0)');
+        ctx.fillStyle = band; ctx.fillRect(-W, -200, W * 2, 400);
+        ctx.restore();
+    }
+    // glow of sun or moon
+    for (const [radius, alpha] of [[900, 0.5], [420, 0.55], [170, 0.8]]) {
+        const g2 = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, radius);
+        g2.addColorStop(0, rgba(S.sun.glow, alpha)); g2.addColorStop(1, rgba(S.sun.glow, 0));
+        ctx.fillStyle = g2; ctx.fillRect(0, 0, W, H);
+    }
+    ctx.fillStyle = S.sun.color;
+    ctx.beginPath(); ctx.arc(sunX, sunY, S.sun.r, 0, 7); ctx.fill();
+    if (S.sun.moon) {
+        ctx.fillStyle = 'rgba(150,170,220,.35)';
+        for (const [dx, dy, r] of [[-12, -8, 9], [10, 6, 12], [-4, 16, 6], [16, -14, 5]]) { ctx.beginPath(); ctx.arc(sunX + dx, sunY + dy, r, 0, 7); ctx.fill(); }
+    }
+}
+
+/** Cloud tower: soft shadow mass, mid tone, then each puff lit individually from top left. */
+function cloud(cx, baseY, w, h, detail = 1) {
+    const puffs = [];
+    const towers = 2 + Math.floor(rand() * 4);
+    for (let t = 0; t < towers; t++) {
+        const tx = cx + (rand() - 0.5) * w * 0.7;
+        const th = h * (0.35 + rand() * 0.65);
+        const tw = w * (0.2 + rand() * 0.25);
+        for (let i = 0; i < 90 * detail; i++) {
+            const v = Math.pow(rand(), 0.75);
+            const half = (tw * (1 - v * 0.7)) / 2;
+            puffs.push([tx + (rand() * 2 - 1) * half, baseY - v * th, (0.05 + rand() * 0.1) * tw * (1.25 - v * 0.7) + 8]);
+        }
+    }
+    for (let i = 0; i < (w / 22) * detail; i++) { puffs.push([cx + (rand() - 0.5) * w, baseY - rand() * h * 0.1, 22 + rand() * 0.06 * w]); }
+    puffs.sort((a, b) => b[1] - a[1]);
+    const mass = (color, dx, dy, k, blur) => {
+        ctx.save(); ctx.filter = `blur(${blur}px)`; ctx.fillStyle = color; ctx.beginPath();
+        for (const [x, y, r] of puffs) { ctx.moveTo(x + dx + r * k, y + dy); ctx.arc(x + dx, y + dy, r * k, 0, 7); }
+        ctx.fill(); ctx.restore();
+    };
+    mass(S.cloud.shade, w * 0.012, h * 0.03, 1.06, 10);
+    mass(S.cloud.mid, 0, 0, 1, 4);
+    const lx = sunX < cx ? -1 : 1;
+    for (const [x, y, r] of puffs) {
+        const g = ctx.createRadialGradient(x + lx * r * 0.3, y - r * 0.38, r * 0.05, x + lx * r * 0.12, y - r * 0.15, r * 0.98);
+        g.addColorStop(0, rgba(S.cloud.rim, 0.98)); g.addColorStop(0.45, rgba(S.cloud.lit, 0.85)); g.addColorStop(1, rgba(S.cloud.lit, 0));
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+    }
+    // soft flat base
+    const base = ctx.createLinearGradient(0, baseY - h * 0.12, 0, baseY + h * 0.08);
+    base.addColorStop(0, rgba(S.cloud.shade, 0)); base.addColorStop(1, rgba(S.cloud.shade, 0.55));
+    ctx.save(); ctx.filter = 'blur(14px)'; ctx.fillStyle = base; ctx.fillRect(cx - w * 0.6, baseY - h * 0.12, w * 1.2, h * 0.2); ctx.restore();
+}
+
+function clouds() {
+    // distant veils
+    ctx.save(); ctx.filter = 'blur(6px)';
+    for (let i = 0; i < 26; i++) {
+        const y = horizonY * (0.12 + rand() * 0.7);
+        ctx.fillStyle = rgba(S.cloud.lit, 0.1 + rand() * 0.22);
+        ctx.beginPath(); ctx.ellipse(rand() * W, y, 140 + rand() * 420, 5 + rand() * 12, 0, 0, 7); ctx.fill();
+    }
+    ctx.restore();
+    // small clouds at the horizon, then large towers at the sides (the centre stays calm for the tree)
+    for (let i = 0; i < 7; i++) { cloud(rand() * W, horizonY - 40 - rand() * 70, 220 + rand() * 260, 90 + rand() * 120, 0.5); }
+    cloud(W * (0.08 + rand() * 0.08), horizonY - 60, 760 + rand() * 200, 560 + rand() * 260, 1.4);
+    cloud(W * (0.88 + rand() * 0.08), horizonY - 50, 820 + rand() * 240, 640 + rand() * 300, 1.4);
+    cloud(W * (0.3 + rand() * 0.4), horizonY - 80, 520, 240 + rand() * 120, 1);
+}
+
+function mountains() {
+    S.mountains.forEach(([top, bottom], layer) => {
+        const amp = H * (0.3 - layer * 0.075);
+        const base = horizonY - H * 0.02 + layer * 12;
+        const freq = 0.0016 + layer * 0.0009;
+        const offset = rand() * 400;
+        const height = (x) => base - amp * (0.25 + 0.75 * fbm(x * freq + offset, 6, true)) * (0.75 + 0.25 * noise(x * 0.0007 + offset));
+        const g = ctx.createLinearGradient(0, base - amp, 0, base + 30);
+        g.addColorStop(0, top); g.addColorStop(1, bottom);
+        ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, H);
+        for (let x = 0; x <= W; x += 3) { ctx.lineTo(x, height(x)); }
+        ctx.lineTo(W, H); ctx.fill();
+        // flanks: bright towards the light, dark away from it
+        const lightFromLeft = sunX < W / 2;
+        for (let x = 0; x < W; x += 3) {
+            const y = height(x);
+            const slope = (height(x + 30) - height(x - 30)) / 10;
+            const lit = lightFromLeft ? slope < 0 : slope > 0;
+            const strength = Math.min(1, Math.abs(slope) / 7);
+            const len = amp * (0.5 + 0.2 * noise(x * 0.004 + layer));
+            const g2 = ctx.createLinearGradient(0, y, 0, y + len);
+            g2.addColorStop(0, lit ? `rgba(255,250,230,${0.34 * strength})` : `rgba(20,20,90,${0.3 * strength})`);
+            g2.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = g2; ctx.fillRect(x, y, 3.5, len);
+        }
+        // haze between the ranges
+        const haze = ctx.createLinearGradient(0, base - amp * 0.5, 0, base + 30);
+        haze.addColorStop(0, rgba(S.haze, 0)); haze.addColorStop(1, rgba(S.haze, 0.6 - layer * 0.12));
+        ctx.fillStyle = haze; ctx.fillRect(0, base - amp * 0.5, W, amp * 0.5 + 40);
+    });
+}
+
+function lake() {
+    const top = horizonY - 6;
+    const height = H * 0.07;
+    const g = ctx.createLinearGradient(0, top, 0, top + height);
+    g.addColorStop(0, S.sky[4]); g.addColorStop(0.5, S.sky[3]); g.addColorStop(1, S.sky[2]);
+    ctx.fillStyle = g; ctx.fillRect(0, top, W, height);
+    for (let i = 0; i < 500; i++) {
+        const y = top + rand() * height;
+        const near = Math.exp(-Math.pow((rand() - 0.5) * 3, 2));
+        ctx.fillStyle = `rgba(255,255,240,${0.12 + 0.6 * near * rand()})`;
+        ctx.fillRect(sunX + (rand() - 0.5) * W * (0.2 + (1 - near) * 1.4), y, 12 + rand() * 50, 1.6);
+    }
+}
+
+function hills() {
+    S.hills.forEach(([dark, light], layer) => {
+        const base = horizonY + H * (0.035 + layer * 0.055);
+        const amp = H * (0.07 - layer * 0.012);
+        const freq = 0.0011 - layer * 0.0002;
+        const offset = rand() * 300;
+        const height = (x) => base - amp * fbm(x * freq + offset, 3, false);
+        const g = ctx.createLinearGradient(0, base - amp, 0, base + H * 0.14);
+        g.addColorStop(0, light); g.addColorStop(1, dark);
+        ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, H);
+        for (let x = 0; x <= W; x += 4) { ctx.lineTo(x, height(x)); }
+        ctx.lineTo(W, H); ctx.fill();
+        // light edge on the ridge
+        ctx.strokeStyle = rgba(S.grass[2], 0.5); ctx.lineWidth = 3; ctx.beginPath();
+        for (let x = 0; x <= W; x += 4) { ctx.lineTo(x, height(x) + 1); }
+        ctx.stroke();
+        // forest strips and single trees
+        const trees = layer === 0 ? 700 : layer === 1 ? 160 : 0;
+        for (let i = 0; i < trees; i++) {
+            const x = rand() * W;
+            if (layer === 1 && noise(x * 0.004 + 9) < 0.55) { continue; }
+            const size = (layer === 0 ? 7 : 13) * (0.6 + rand() * 0.9);
+            const y = height(x) + (layer === 0 ? rand() * 26 : rand() * 40) - size * 0.4;
+            // tree crown of several dabs: dark core, lighter dabs towards the light
+            const side = sunX < x ? -1 : 1;
+            for (let k = 0; k < 6; k++) {
+                ctx.fillStyle = mix(dark, '#06281f', 0.5 + rand() * 0.25);
+                ctx.beginPath(); ctx.ellipse(x + (rand() - 0.5) * size * 1.5, y - rand() * size * 1.1, size * (0.45 + rand() * 0.4), size * (0.4 + rand() * 0.35), 0, 0, 7); ctx.fill();
+            }
+            for (let k = 0; k < 4; k++) {
+                ctx.fillStyle = rgba(S.grass[1], 0.28 + rand() * 0.25);
+                ctx.beginPath(); ctx.ellipse(x + side * size * (0.2 + rand() * 0.5), y - size * (0.5 + rand() * 0.7), size * (0.2 + rand() * 0.22), size * (0.16 + rand() * 0.16), 0, 0, 7); ctx.fill();
+            }
+        }
+        // cloud shadows and light spots
+        ctx.save(); ctx.filter = 'blur(30px)';
+        for (let i = 0; i < 5; i++) {
+            ctx.fillStyle = i % 2 ? 'rgba(10,40,60,.16)' : rgba(S.grass[2], 0.2);
+            ctx.beginPath(); ctx.ellipse(rand() * W, base + rand() * H * 0.06, 200 + rand() * 300, 16 + rand() * 20, 0, 0, 7); ctx.fill();
+        }
+        ctx.restore();
+    });
+}
+
+function meadow() {
+    const top = horizonY + H * 0.15;
+    const g = ctx.createLinearGradient(0, top - 40, 0, H);
+    g.addColorStop(0, rgba(S.grass[1], 0)); g.addColorStop(0.25, S.grass[1]); g.addColorStop(1, S.grass[0]);
+    ctx.fillStyle = g; ctx.fillRect(0, top - 40, W, H - top + 40);
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 26000; i++) {
+        const depth = Math.pow(rand(), 0.7);
+        const y = lerp(horizonY + H * 0.06, H + 10, depth);
+        const x = rand() * W;
+        const len = 3 + depth * 26;
+        const shade = rand();
+        ctx.strokeStyle = shade < 0.5 ? mix(S.grass[0], S.grass[1], rand()) : mix(S.grass[1], S.grass[2], rand() * 0.8);
+        ctx.globalAlpha = 0.35 + rand() * 0.5;
+        ctx.lineWidth = 0.8 + depth * 2.2;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + (rand() - 0.5) * 6, y - len * 0.6, x + (rand() - 0.5) * 14, y - len); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    for (let i = 0; i < 1500; i++) {
+        const depth = Math.pow(rand(), 0.8);
+        const y = lerp(horizonY + H * 0.07, H, depth);
+        if (noise(i * 0.37) + noise(y * 0.01) < 0.9) { continue; }
+        ctx.fillStyle = S.flowers[i % S.flowers.length];
+        ctx.globalAlpha = 0.75 + rand() * 0.25;
+        ctx.beginPath(); ctx.arc(rand() * W, y, 0.9 + depth * 3.4, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+}
+
+function light() {
+    // light shafts
+    ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.filter = 'blur(18px)';
+    ctx.translate(sunX, sunY);
+    for (let i = 0; i < 9; i++) {
+        const angle = Math.PI * (0.12 + 0.76 * rand());
+        const width = 0.02 + rand() * 0.05;
+        const g = ctx.createLinearGradient(0, 0, Math.cos(angle) * H * 1.4, Math.sin(angle) * H * 1.4);
+        g.addColorStop(0, rgba(S.sun.glow, 0.34 * S.rays)); g.addColorStop(1, rgba(S.sun.glow, 0));
+        ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(angle - width) * H * 1.6, Math.sin(angle - width) * H * 1.6);
+        ctx.lineTo(Math.cos(angle + width) * H * 1.6, Math.sin(angle + width) * H * 1.6); ctx.fill();
+    }
+    ctx.restore();
+    if (S.mist) {
+        ctx.save(); ctx.filter = 'blur(26px)';
+        for (let i = 0; i < 22; i++) {
+            ctx.fillStyle = `rgba(255,252,238,${0.14 + rand() * 0.2})`;
+            ctx.beginPath(); ctx.ellipse(rand() * W, horizonY + (rand() - 0.35) * H * 0.16, 260 + rand() * 520, 14 + rand() * 30, 0, 0, 7); ctx.fill();
+        }
+        ctx.restore();
+    }
+    if (S.fireflies) {
+        for (let i = 0; i < 130; i++) {
+            const x = rand() * W;
+            const y = horizonY + H * 0.04 + rand() * H * 0.26;
+            const r = 6 + rand() * 12;
+            const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+            g.addColorStop(0, 'rgba(235,255,170,.95)'); g.addColorStop(0.25, 'rgba(190,255,140,.4)'); g.addColorStop(1, 'rgba(190,255,140,0)');
+            ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+        }
+    }
+    ctx.fillStyle = S.sun.color; ctx.beginPath(); ctx.arc(sunX, sunY, S.sun.r * 0.92, 0, 7); if (sunY < horizonY - H * 0.3) { ctx.fill(); }
+    // bloom: overlay a blurred, brightened copy
+    const copy = document.createElement('canvas');
+    copy.width = W; copy.height = H;
+    const c2 = copy.getContext('2d');
+    c2.filter = 'blur(26px) brightness(1.08) saturate(1.3)';
+    c2.drawImage(canvas, 0, 0);
+    ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = 0.3; ctx.drawImage(copy, 0, 0); ctx.restore();
+    ctx.save(); ctx.globalCompositeOperation = 'soft-light'; ctx.globalAlpha = 0.35; ctx.drawImage(copy, 0, 0); ctx.restore();
+    // vignette and grain
+    const v = ctx.createRadialGradient(W / 2, H * 0.48, H * 0.45, W / 2, H * 0.5, H * 1.05);
+    v.addColorStop(0, 'rgba(0,0,30,0)'); v.addColorStop(1, 'rgba(0,0,30,.42)');
+    ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+    const image = ctx.getImageData(0, 0, W, H);
+    for (let i = 0; i < image.data.length; i += 4) {
+        const n = (rand() - 0.5) * 9;
+        image.data[i] += n; image.data[i + 1] += n; image.data[i + 2] += n;
+    }
+    ctx.putImageData(image, 0, 0);
+}
+
+sky();
+clouds();
+mountains();
+if (S.lake) { lake(); }
+hills();
+meadow();
+light();
+document.getElementById('out').textContent = canvas.toDataURL('image/jpeg', 0.86);
+document.title = 'done';
+</script>
