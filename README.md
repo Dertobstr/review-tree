@@ -67,7 +67,19 @@ In einem Repository mit einem Feature-Branch:
 /review-tree
 ```
 
-Der lange Name `/review-tree:review-tree` funktioniert ebenso. Claude liest die Änderungen gegen den Zielbranch (ohne Angabe `origin/develop`, `develop`, `master` oder `main`), ordnet jede Datei ein, schreibt die Einordnung nach `.review-tree/<id>/review.json` und baut daraus `.review-tree/<id>/review-tree.html`. Standard ist ein lokaler Dienst unter `http://localhost:4711/`, der den Fortschritt in `.review-tree/<id>/state.json` speichert. Sagt man Claude danach, man sei durch, liest es die Befunde mit `report` ein und arbeitet sie als Aufgabenliste ab.
+Der lange Name `/review-tree:review-tree` funktioniert ebenso. Optional folgen Argumente:
+
+| Aufruf | Wirkung |
+|---|---|
+| `/review-tree` | Basis selbst bestimmen, einordnen, bauen, Dienst starten |
+| `/review-tree main` | `main` als Vergleichsbasis |
+| `/review-tree --worktree` | Uncommittete Änderungen einbeziehen |
+| `/review-tree report` | Befunde des jüngsten Reviews abarbeiten |
+| `/review-tree serve` | Dienst für das jüngste Review neu starten |
+
+Ein erneuter Aufruf auf demselben Branch schreibt die vorhandene Einordnung fort, der Fortschritt bleibt erhalten.
+
+ Claude liest die Änderungen gegen den Zielbranch (ohne Angabe `origin/develop`, `develop`, `master` oder `main`), ordnet jede Datei ein, schreibt die Einordnung nach `.review-tree/<id>/review.json` und baut daraus `.review-tree/<id>/review-tree.html`. Standard ist ein lokaler Dienst unter `http://localhost:4711/`, der den Fortschritt in `.review-tree/<id>/state.json` speichert. Sagt man Claude danach, man sei durch, liest es die Befunde mit `report` ein und arbeitet sie als Aufgabenliste ab.
 
 `.review-tree/` wird in `.git/info/exclude` eingetragen; die `.gitignore` des Projekts bleibt unberührt.
 

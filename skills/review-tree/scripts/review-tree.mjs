@@ -54,7 +54,7 @@ function fail(message) {
 function git(gitArgs, { allowExitCode1 = false } = {}) {
     try {
         // Colour output from the user config would break parsing.
-        return execFileSync('git', ['-c', 'color.ui=never', ...gitArgs], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, cwd: repoRoot });
+        return execFileSync('git', ['-c', 'color.ui=never', ...gitArgs], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, cwd: repoRoot, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (error) {
         if (allowExitCode1 && error.status === 1) {
             return error.stdout;
@@ -359,6 +359,9 @@ function commandBuild() {
         return { ...rule, regExp: globToRegExp(rule.match ?? ''), hits: 0 };
     });
     const hashes = blobHashes(worktree, files);
+    if (files.length === 0) {
+        fail(`Keine Änderungen gegenüber ${base}${worktree ? '' : ' (uncommittete Änderungen zählen nur mit --worktree)'}.`);
+    }
     const unmatched = [];
     const out = [];
 

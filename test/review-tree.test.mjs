@@ -1,7 +1,7 @@
 // Runs the script against a throwaway git repository: `node --test`
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync, execFileSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -63,4 +63,53 @@ test('build --check reports unclassified files, build writes the HTML file', (t)
     assert.deepEqual(data.files.map((file) => [file.path, file.level]), [['src/label.js', 'leaf'], ['src/price.js', 'root']]);
     assert.match(data.files[1].diff, /\+export const net/);
     assert.match(readFileSync(join(dir, '.git', 'info', 'exclude'), 'utf8'), /\/\.review-tree\//);
+});
+
+test('build stops when the branch has no changes', (t) => {
+    const dir = makeRepo();
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    execFileSync('git', ['checkout', '-q', 'main'], { cwd: dir });
+
+    const result = run(dir, 'build', writeReview(dir, []), '--check');
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Keine Änderungen gegenüber main/);
+});
+
+test('serve merges state from two tabs and report lists findings and stale checks', async (t) => {
+    const dir = makeRepo();
+    const reviewPath = writeReview(dir, [{ match: 'src/*.js', level: 'leaf', group: 'Preise', why: 'Text.' }]);
+    const server = spawn(process.execPath, [script, 'serve', reviewPath, '--port', '0', '--no-backgrounds'], { cwd: dir });
+    t.after(() => {
+        server.kill();
+        rmSync(dir, { recursive: true, force: true });
+    });
+    const url = await new Promise((resolveUrl, reject) => {
+        let output = '';
+        server.stdout.on('data', (chunk) => {
+            output += chunk;
+            const match = output.match(/http:\/\/localhost:\d+\//);
+            if (match) {
+                resolveUrl(match[0]);
+            }
+        });
+        server.on('exit', (code) => reject(new Error(`serve exited with ${code}`)));
+    });
+
+    const page = await fetch(url);
+    assert.equal(page.status, 200);
+    const files = JSON.parse((await page.text()).match(/<script id="review-data" type="application\/json">(.*?)<\/script>/s)[1]).files;
+    const hashOf = (path) => files.find((file) => file.path === path).hash;
+
+    const put = (body, headers = { 'x-review-tree': '1' }) => fetch(`${url}state`, { method: 'PUT', headers, body: JSON.stringify(body) });
+    assert.equal((await put({ files: {} }, {})).status, 403, 'PUT without the custom header must be refused');
+    // Tab A checks label.js, tab B (older view) reports a finding on price.js without knowing A's check.
+    await put({ files: { 'src/label.js': { done: hashOf('src/label.js'), t: 2 } } });
+    await put({ files: { 'src/price.js': { done: 'outdated-hash', t: 3, findings: [{ line: 1, sev: 'block', text: 'Steuersatz falsch' }] } } });
+    const state = await (await fetch(`${url}state`)).json();
+    assert.deepEqual(Object.keys(state.files).sort(), ['src/label.js', 'src/price.js']);
+
+    const report = run(dir, 'report', reviewPath);
+    assert.equal(report.status, 0, report.stderr);
+    assert.match(report.stdout, /1 von 2 Dateien abgehakt, 1 seit der Prüfung geändert, 1 Befunde/);
+    assert.match(report.stdout, /\[Blocker\] `src\/price\.js:1` Steuersatz falsch/);
 });
