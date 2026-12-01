@@ -89,7 +89,8 @@ test('serve merges state from two tabs and report lists findings and stale check
             output += chunk;
             const match = output.match(/http:\/\/localhost:\d+\//);
             if (match) {
-                resolveUrl(match[0]);
+                // Node 18 fetch tries ::1 for localhost only; the server listens on 127.0.0.1.
+                resolveUrl(match[0].replace('localhost', '127.0.0.1'));
             }
         });
         server.on('exit', (code) => reject(new Error(`serve exited with ${code}`)));
